@@ -8,7 +8,7 @@
 
 适用于配备 **Apple 芯片** 的 Mac，需 **macOS 14 或更高版本**。应用界面以简体中文为主，菜单栏使用英文状态词。
 
-1. 从[最新正式版](https://github.com/chenshanghu749-beep/orbit/releases/latest)下载以 `-arm64.dmg` 结尾的安装包和同一版本的 `SHA256SUMS.txt`。将两个文件放在同一目录，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt` 核对下载。
+1. 从[最新正式版](https://github.com/OrangeAmericano/orbit/releases/latest)下载以 `-arm64.dmg` 结尾的安装包和同一版本的 `SHA256SUMS.txt`。将两个文件放在同一目录，在该目录运行 `shasum -a 256 -c SHA256SUMS.txt` 核对下载。
 2. 若已安装旧版，点击 Orbit 或 Agent Pulse Next 面板右下角的「退出」，等菜单栏图标消失。打开新下载的 DMG，将 **Orbit.app** 拖到 **Applications（应用程序）**，出现提示时选「替换」。
 3. 从「应用程序」启动 Orbit，点击菜单栏中的 Orbit 图标。要查看套餐额度，请先在这台 Mac 上登录相应的 CLI。
 
@@ -143,7 +143,7 @@
 
 ## 检查更新
 
-Orbit 默认在启动时及之后每六小时检查一次 [GitHub 正式版](https://github.com/chenshanghu749-beep/orbit/releases)。在「设置 → 通用」中可关闭「自动检查更新」或手动点「检查更新」。后台检查只提示新版。点击「更新并重启」后，Orbit 会下载并校验安装包，替换当前应用并重新打开。下载期间可以取消，收起面板不影响下载。发布说明可单独查看。
+Orbit 默认在启动时及之后每六小时检查一次 [GitHub 正式版](https://github.com/OrangeAmericano/orbit/releases)。在「设置 → 通用」中可关闭「自动检查更新」或手动点「检查更新」。后台检查只提示新版。点击「更新并重启」后，Orbit 会下载并校验安装包，替换当前应用并重新打开。下载期间可以取消，收起面板不影响下载。发布说明可单独查看。
 
 首次从旧版升级到带此功能的版本时，仍需手动安装一次。请将 Orbit 放入可写的应用程序目录后再运行。若缺少匹配的 Apple Silicon 安装包或校验信息，面板会提供手动更新入口。安装失败可以重试或手动下载。若新版启动后立即退出，重启助手会尝试恢复并打开旧版。
 

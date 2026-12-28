@@ -8,7 +8,7 @@
 
 Requires **macOS 14 or later** on a Mac with **Apple silicon**. The app uses Simplified Chinese, with English status labels in the menu bar.
 
-1. Download the file ending in `-arm64.dmg` and `SHA256SUMS.txt` from the [latest release](https://github.com/chenshanghu749-beep/orbit/releases/latest). Save both in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there to verify the download.
+1. Download the file ending in `-arm64.dmg` and `SHA256SUMS.txt` from the [latest release](https://github.com/OrangeAmericano/orbit/releases/latest). Save both in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there to verify the download.
 2. If upgrading, click **退出** (Quit) in the lower-right corner of the Orbit or Agent Pulse Next panel. Wait for the menu bar icon to disappear. Open the new DMG, drag **Orbit.app** to **Applications**, and choose **Replace** if prompted.
 3. Launch Orbit from Applications. Click the Orbit icon in the menu bar. For plan quotas, sign in to the relevant CLI on this Mac.
 
@@ -143,7 +143,7 @@ If a widget stops updating after an upgrade, reopen Orbit. On launch, Orbit chec
 
 ## Checking for updates
 
-Orbit checks [GitHub Releases](https://github.com/chenshanghu749-beep/orbit/releases) at launch and every six hours. In **设置 → 通用**, turn off **自动检查更新** to disable scheduled checks, or click **检查更新** to check manually. Background checks only notify you. Click **更新并重启** to download and verify the package, replace the current app, and reopen Orbit. You can cancel the download or close the panel and let it continue. Release notes open separately.
+Orbit checks [GitHub Releases](https://github.com/OrangeAmericano/orbit/releases) at launch and every six hours. In **设置 → 通用**, turn off **自动检查更新** to disable scheduled checks, or click **检查更新** to check manually. Background checks only notify you. Click **更新并重启** to download and verify the package, replace the current app, and reopen Orbit. You can cancel the download or close the panel and let it continue. Release notes open separately.
 
 Older versions need one manual upgrade to get this feature. Run Orbit from a writable Applications folder. If the Apple Silicon package or verification data is missing, Orbit offers a manual download. You can retry a failed update or download it manually. If the new app exits immediately, the helper tries to restore and reopen the previous version.
 
