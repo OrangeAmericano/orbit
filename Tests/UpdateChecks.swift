@@ -12,12 +12,28 @@ struct UpdateChecks {
     }
 
     static func eligibility() {
+        let original = "chenshanghu749-beep"
+        let renamed = "OrangeAmericano"
+        eligibility(owner: original, other: renamed)
+        eligibility(owner: renamed, other: original)
+    }
+
+    static func eligibility(owner: String, other: String) {
         let version = "1.2.3"
-        let asset = ReleaseProbe.Asset(url: URL(string: ReleaseProbe.Asset.downloadURL(version: version))!,
+        let download = "https://github.com/\(owner)/orbit/releases/download/v1.2.3/Orbit-1.2.3-arm64.dmg"
+        let asset = ReleaseProbe.Asset(url: URL(string: download)!,
                                        size: 100, sha256: String(repeating: "a", count: 64))
-        let url = URL(string: "https://github.com/chenshanghu749-beep/orbit/releases/tag/v1.2.3")!
+        let url = URL(string: "https://github.com/\(owner)/orbit/releases/tag/v1.2.3")!
         let release = ReleaseProbe.Release(version: version, build: nil, url: url, asset: asset)
         precondition(OrbitUpdate.installer(for: release, current: "1.2.2") == asset)
+        for wrongOwner in [other, "unknown"] {
+            let page = URL(string: "https://github.com/\(wrongOwner)/orbit/releases/tag/v1.2.3")!
+            let mixed = ReleaseProbe.Release(version: version, build: nil, url: page, asset: asset)
+            precondition(OrbitUpdate.installer(for: mixed, current: "1.2.2") == nil)
+        }
+        let foreignURL = URL(string: download.replacingOccurrences(of: owner, with: "unknown"))!
+        let foreign = ReleaseProbe.Asset(url: foreignURL, size: asset.size, sha256: asset.sha256)
+        precondition(!foreign.isValid)
         for current in ["1.2.3", "1.2.4", "broken"] {
             precondition(OrbitUpdate.installer(for: release, current: current) == nil)
         }

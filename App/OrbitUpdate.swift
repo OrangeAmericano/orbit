@@ -81,10 +81,11 @@ enum OrbitUpdate {
     }
 
     static func installer(for release: ReleaseProbe.Release, current: String) -> ReleaseProbe.Asset? {
-        guard !release.url.isFileURL, let before = ReleaseProbe.Version(current),
+        guard release.url.baseURL == nil, let before = ReleaseProbe.Version(current),
               let after = ReleaseProbe.Version(release.version), after > before,
+              let repository = ReleaseProbe.Repository.matching(page: release.url.absoluteString, version: release.version),
               let asset = release.asset, asset.isValid,
-              asset.url.absoluteString == ReleaseProbe.Asset.downloadURL(version: release.version) else { return nil }
+              asset.url.absoluteString == repository.downloadURL(version: release.version) else { return nil }
         return asset
     }
 

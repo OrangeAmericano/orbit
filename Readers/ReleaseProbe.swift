@@ -3,20 +3,31 @@ import Foundation
 /// Read-only comparison of a registered local build and the project's public
 /// stable GitHub release. This type never opens, downloads or installs an app.
 struct ReleaseProbe: Sendable {
+    // The repository ID pins the source. These names only validate the links
+    // GitHub returns before and after the account rename.
+    enum Repository: String, CaseIterable {
+        case original = "chenshanghu749-beep/orbit"
+        case renamed = "OrangeAmericano/orbit"
+
+        static func matching(page: String, version: String) -> Self? {
+            allCases.first { page == "https://github.com/\($0.rawValue)/releases/tag/v\(version)" }
+        }
+
+        func downloadURL(version: String) -> String {
+            "https://github.com/\(rawValue)/releases/download/v\(version)/Orbit-\(version)-arm64.dmg"
+        }
+    }
+
     struct Asset: Sendable, Equatable {
         let url: URL
         let size: Int
         let sha256: String
 
-        static func downloadURL(version: String) -> String {
-            "https://github.com/\(repository)/releases/download/v\(version)/Orbit-\(version)-arm64.dmg"
-        }
-
         // Check again at the download boundary, even for a caller-created Asset.
         var isValid: Bool {
             let version = String(url.deletingLastPathComponent().lastPathComponent.dropFirst())
             return url.baseURL == nil && Version(version) != nil &&
-                url.absoluteString == Self.downloadURL(version: version) &&
+                Repository.allCases.contains { url.absoluteString == $0.downloadURL(version: version) } &&
                 (1...64 * 1024 * 1024).contains(size) && sha256.utf8.count == 64 &&
                 sha256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
         }
@@ -46,11 +57,10 @@ struct ReleaseProbe: Sendable {
         case checked, unpublished, unavailable, disabled
     }
 
-    private static let repository = "chenshanghu749-beep/orbit"
     private static let userAgent = "Orbit"
     // Keep the bundle identifier stable across the Orbit rename.
     static let bundleID = "io.github.chenshanghu749beep.AgentPulseNext"
-    private static let endpoint = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    private static let endpoint = URL(string: "https://api.github.com/repositories/1509952107/releases/latest")!
     private static let byteLimit = 1024 * 1024
 
     struct Version: Comparable {
@@ -147,12 +157,12 @@ struct ReleaseProbe: Sendable {
         }
         let assets: [Upload]
 
-        func installer(version: String) -> Asset? {
+        func installer(version: String, repository: Repository) -> Asset? {
             let matches = assets.filter { $0.name == "Orbit-\(version)-arm64.dmg" }
             guard matches.count == 1, let item = matches.first, item.state == "uploaded",
                   let size = item.size, let digest = item.digest, digest.hasPrefix("sha256:"),
-                  item.browser_download_url == Asset.downloadURL(version: version),
-                  let url = URL(string: Asset.downloadURL(version: version)) else { return nil }
+                  let download = item.browser_download_url, download == repository.downloadURL(version: version),
+                  let url = URL(string: download) else { return nil }
             let asset = Asset(url: url, size: size, sha256: String(digest.dropFirst(7)).lowercased())
             return asset.isValid ? asset : nil
         }
@@ -168,11 +178,12 @@ struct ReleaseProbe: Sendable {
               let result = try? JSONDecoder().decode(GitHubRelease.self, from: response.data),
               !result.draft, !result.prerelease, result.tag_name.hasPrefix("v") else { return (.unavailable, nil) }
         let name = String(result.tag_name.dropFirst())
-        guard let version = Version(name) else { return (.unavailable, nil) }
-        let expected = "https://github.com/\(repository)/releases/tag/\(result.tag_name)"
-        guard result.html_url == expected, let url = URL(string: expected) else { return (.unavailable, nil) }
+        guard let version = Version(name),
+              let repository = Repository.matching(page: result.html_url, version: name),
+              let url = URL(string: result.html_url) else { return (.unavailable, nil) }
         let uploads = try? JSONDecoder().decode(GitHubAssets.self, from: response.data)
-        let release = Release(version: name, build: nil, url: url, asset: uploads?.installer(version: name))
+        let release = Release(version: name, build: nil, url: url,
+                              asset: uploads?.installer(version: name, repository: repository))
         return (.checked, Candidate(version: version, release: release))
     }
 

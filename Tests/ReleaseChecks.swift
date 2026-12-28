@@ -4,10 +4,10 @@ import os
 @main
 struct ReleaseChecks {
     private static let repo = "https://github.com/chenshanghu749-beep/orbit"
-    private static let endpoint = "https://api.github.com/repos/chenshanghu749-beep/orbit/releases/latest"
+    private static let renamed = "https://github.com/OrangeAmericano/orbit"
+    private static let endpoint = "https://api.github.com/repositories/1509952107/releases/latest"
     private static let identifier = "io.github.chenshanghu749beep.AgentPulseNext"
     private static let dmg = "Orbit-1.2.3-arm64.dmg"
-    private static let download = "\(repo)/releases/download/v1.2.3/\(dmg)"
     // SHA-256 of the three fixture bytes "abc".
     private static let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
@@ -21,13 +21,16 @@ struct ReleaseChecks {
         return try JSONSerialization.data(withJSONObject: fields)
     }
 
-    private static func assetChecks(in directory: URL) async throws {
+    private static func assetChecks(in directory: URL, repository: String, other: String) async throws {
+        let page = "\(repository)/releases/tag/v1.2.3"
+        let download = "\(repository)/releases/download/v1.2.3/\(dmg)"
         let item: [String:Any] = ["name": dmg, "state": "uploaded", "size": 3,
                                   "digest": "sha256:\(hash)", "browser_download_url": download]
-        let manifest = try release("v1.2.3", assets: [item, ["name": "SHA256SUMS.txt"]])
+        let manifest = try release("v1.2.3", page: page, assets: [item, ["name": "SHA256SUMS.txt"]])
         let asset = ReleaseProbe.Asset(url: URL(string: download)!, size: 3, sha256: hash)
         let result = await check(manifest)
-        precondition(result.available?.asset == asset)
+        precondition(result.remote == .checked && result.available?.url.absoluteString == page)
+        precondition(result.available?.asset == asset && asset.isValid)
         let local = directory.appending(path: "Same version/out/Orbit.app", directoryHint: .isDirectory)
         try fixture(local, "1.2.3", "10")
         let tie = await check(manifest, app: local)
@@ -37,15 +40,17 @@ struct ReleaseChecks {
             ["size": 64 * 1024 * 1024 + 1], ["size": "3"], ["digest": NSNull()],
             ["digest": "sha256:abc"], ["digest": "md5:\(hash)"], ["digest": "sha256:" + String(repeating: "x", count: 64)],
             ["browser_download_url": "\(download)?other=1"],
+            ["browser_download_url": "\(other)/releases/download/v1.2.3/\(dmg)"],
+            ["browser_download_url": "https://github.com/unknown/orbit/releases/download/v1.2.3/\(dmg)"],
             ["browser_download_url": download.replacingOccurrences(of: "v1.2.3", with: "v1.2.4")],
             ["browser_download_url": download.replacingOccurrences(of: "github.com", with: "github.com.example.com")]
         ]
         var badLists: [Any] = [[], [item, item], ["not": "an array"]]
         for change in invalid { badLists.append([item.merging(change) { _, new in new }]) }
         for list in badLists {
-            let result = await check(try release("v1.2.3", assets: list))
+            let result = await check(try release("v1.2.3", page: page, assets: list))
             precondition(result.remote == .checked && result.available?.asset == nil)
-            precondition(result.available?.url.absoluteString == "\(repo)/releases/tag/v1.2.3")
+            precondition(result.available?.url.absoluteString == page)
         }
         let cdn = "release-assets.githubusercontent.com"
         let path = "/github-production-release-asset/0123/abcd?token=test"
@@ -63,7 +68,8 @@ struct ReleaseChecks {
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func stopLoading() {}
         override func startLoading() {
-            precondition(request.url?.absoluteString == download && request.value(forHTTPHeaderField: "Authorization") == nil)
+            precondition(request.url?.absoluteString == request.value(forHTTPHeaderField: "X-Expected-URL"))
+            precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
             let mode = request.value(forHTTPHeaderField: "X-Test")!
             let response = HTTPURLResponse(url: request.url!, statusCode: Int(mode) ?? 200, httpVersion: nil,
                                           headerFields: mode == "length" ? ["Content-Length": "7"] : nil)!
@@ -83,7 +89,7 @@ struct ReleaseChecks {
         func download(_ mode: String, _ target: ReleaseProbe.Asset) async throws {
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [Fixture.self]
-            config.httpAdditionalHeaders = ["X-Test": mode]
+            config.httpAdditionalHeaders = ["X-Test": mode, "X-Expected-URL": asset.url.absoluteString]
             try await ReleaseDownload.fetch(target, to: file, progress: { value in
                 updates.withLock { $0.append(value) }
             }, configuration: config)
@@ -156,7 +162,8 @@ struct ReleaseChecks {
         let app = directory.appending(path: "Local Copy/out/Orbit.app", directoryHint: .isDirectory)
         defer { try? fm.removeItem(at: directory) }
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try await assetChecks(in: directory)
+        try await assetChecks(in: directory, repository: repo, other: renamed)
+        try await assetChecks(in: directory, repository: renamed, other: repo)
         precondition(ReleaseProbe.registeredApp(path: app.path)?.path == app.path)
         precondition(ReleaseProbe.registeredApp(path: app.path + "\n")?.path == app.path)
         for path in ["out/Orbit.app", "/tmp/out/Agent Pulse Next.app", "/tmp/Orbit.app",
@@ -183,6 +190,7 @@ struct ReleaseChecks {
             precondition(result.available == nil && result.remote == .unavailable)
         }
         for page in ["http://github.com/chenshanghu749-beep/orbit/releases/tag/v1.0.0",
+                     "https://github.com/unknown/orbit/releases/tag/v1.0.0",
                      "https://github.com/chenshanghu749-beep/agent-pulse-next/releases/tag/v1.0.0",
                      "https://github.com/chenshanghu749-beep/agent-pulse/releases/tag/v1.0.0",
                      "https://github.com.example.com/chenshanghu749-beep/orbit/releases/tag/v1.0.0",

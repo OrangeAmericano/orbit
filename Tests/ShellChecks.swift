@@ -39,11 +39,11 @@ struct ShellChecks {
         precondition(check.actionTitle.contains("1.0.0 (12)") && !check.beginInstall(build))
 
         let next = "\(ReleaseProbe.Version(VersionCheck.installed)!.major + 1).0.0"
-        let page = URL(string: "https://github.com/chenshanghu749-beep/orbit/releases/tag/v\(next)")!
+        let page = URL(string: "https://github.com/OrangeAmericano/orbit/releases/tag/v\(next)")!
         let manual = ReleaseProbe.Release(version: next, build: nil, url: page)
         check.apply(.init(available: manual, localChecked: false, remote: .checked), at: clock)
         precondition(check.actionTitle.contains("手动更新") && !check.beginInstall(manual))
-        let url = URL(string: ReleaseProbe.Asset.downloadURL(version: next))!
+        let url = URL(string: ReleaseProbe.Repository.renamed.downloadURL(version: next))!
         let invalid = ReleaseProbe.Release(version: next, build: nil, url: page,
                                            asset: .init(url: url, size: 4096, sha256: ""))
         check.apply(.init(available: invalid, localChecked: false, remote: .checked), at: clock)
