@@ -37,6 +37,15 @@ struct MenuChecks {
                                     credits: nil, activity: nil, sessionStamp: Date())
         let empty = Budget(source: "Codex", tier: nil, limits: [], credits: nil, activity: nil)
         let options = Options()
+        var forecast = options
+        forecast.quotaStyle = .forecast
+        let estimated = CompactItem.Content(options: forecast, work: working, budget: codex, now: now, estimate: "约1h24m")
+        let sampling = CompactItem.Content(options: forecast, work: working, budget: codex, now: now)
+        let stale = CompactItem.Content(options: forecast, work: working, budget: snapshot, now: now, estimate: "约1h24m")
+        precondition(estimated.rows.map(\.value) == ["82% · 约1h24m"])
+        precondition(stale.rows.map(\.value) == ["≈100%"] && sampling.rows.map(\.value) == ["82%"])
+        precondition(CompactItem.image(estimated).size == CompactItem.image(sampling).size)
+        precondition(CompactItem.image(estimated).size == CompactItem.image(stale).size)
         let initialContent = CompactItem.Content(options: options, work: working, budget: codex, now: now)
         let anotherRun = Workload(running: 1, latest: now, sampled: true)
         let later = now.addingTimeInterval(90)
@@ -188,7 +197,7 @@ struct MenuChecks {
             precondition(!options.showsQuota(for: Agents.name(key)))
         }
         precondition(!options.showsQuota(for: "cursor"))
-        precondition(options.menuCaption(work: work, budget: codex, now: now) == work.text)
+        precondition(options.menuCaption(work: work, budget: codex, now: now) == work.text(in: .english))
         let fallback = CompactItem.image(options: options, work: work, budget: nil, now: now)
         let pixels = fallback.representations[0] as! NSBitmapImageRep
         precondition((0..<pixels.pixelsWide).contains { x in
@@ -217,9 +226,9 @@ struct MenuChecks {
         let fallback = Budget(source: codex.source, tier: nil, limits: [codex.limits[1], hour], credits: nil, activity: nil)
         precondition(mixed.menuLimits(.percent) == [codex.limits[0]])
         precondition(fallback.menuLimits(.percent) == [hour] && weekly.menuLimits(.percent) == weekly.limits)
-        precondition(compact.menuCaption(work: work, budget: mixed, now: now) == work.text + "  ·  Codex  82%")
+        precondition(compact.menuCaption(work: work, budget: mixed, now: now) == work.text(in: .english) + "  ·  Codex  82%")
         precondition(compact.menuCaption(work: work, budget: snapshot, now: now).hasSuffix("≈100%"))
-        precondition(compact.menuCaption(work: work, budget: nil, now: now) == work.text)
+        precondition(compact.menuCaption(work: work, budget: nil, now: now) == work.text(in: .english))
 
         var examples = [(NSImage?, NSImage)]()
         for mask in (1...7).reversed() {

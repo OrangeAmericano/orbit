@@ -8,15 +8,24 @@ enum OrbitUpdate {
     enum Failure: LocalizedError {
         case location, stale, mount, invalid, install, relaunch, recovery(URL)
 
-        var errorDescription: String? {
+        var errorDescription: String? { message(in: .english) }
+
+        func message(in language: OrbitLanguage) -> String {
             switch self {
-            case .location: "请将 Orbit 移至可写的应用程序目录，重新打开后再更新。"
-            case .stale: "版本信息已变化，请重新检查更新。"
-            case .mount: "无法打开或卸载更新镜像，请重试。"
-            case .invalid: "安装包校验失败或与当前系统不兼容。"
-            case .install: "无法替换 Orbit，请检查磁盘空间和写入权限。"
-            case .relaunch: "重启助手启动失败，已恢复旧版。"
-            case .recovery(let url): "无法自动恢复，旧版保留在 " + url.path
+            case .location:
+                language.text("Move Orbit to a writable Applications folder, reopen it and try updating again.", "请将 Orbit 移至可写的应用程序目录，重新打开后再更新。")
+            case .stale:
+                language.text("Version information changed. Check for updates again.", "版本信息已变化，请重新检查更新。")
+            case .mount:
+                language.text("Couldn’t open or eject the update disk image. Try again.", "无法打开或卸载更新镜像，请重试。")
+            case .invalid:
+                language.text("The installer failed verification or is incompatible with this Mac.", "安装包校验失败或与当前系统不兼容。")
+            case .install:
+                language.text("Couldn’t replace Orbit. Check available disk space and write permissions.", "无法替换 Orbit，请检查磁盘空间和写入权限。")
+            case .relaunch:
+                language.text("Couldn’t start the relaunch helper. The previous version was restored.", "重启助手启动失败，已恢复旧版。")
+            case .recovery(let url):
+                language.text("Couldn’t restore Orbit automatically. The previous version is at ", "无法自动恢复，旧版保留在 ") + url.path
             }
         }
     }

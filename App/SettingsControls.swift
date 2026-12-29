@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct OrbitLanguageKey: EnvironmentKey {
+    static let defaultValue = OrbitLanguage.english
+}
+
+extension EnvironmentValues {
+    var orbitLanguage: OrbitLanguage {
+        get { self[OrbitLanguageKey.self] }
+        set { self[OrbitLanguageKey.self] = newValue }
+    }
+}
+
 // Keep the window, lists and controls neutral even with a custom macOS accent.
 extension ColorScheme {
     var settingsCanvas: Color {
@@ -112,9 +123,20 @@ struct SettingsSegments<Value: Hashable>: View {
     }
 }
 
-extension SettingsSegments where Value == Bool {
+struct SettingsSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.orbitLanguage) private var language
+
     init(_ title: String, isOn: Binding<Bool>) {
-        self.init(title: title, selection: isOn, values: [false, true]) { $0 ? "开启" : "关闭" }
+        self.title = title
+        _isOn = isOn
+    }
+
+    var body: some View {
+        SettingsSegments(title: title, selection: $isOn, values: [false, true]) {
+            $0 ? language.text("On", "开启") : language.text("Off", "关闭")
+        }
     }
 }
 
@@ -145,13 +167,13 @@ struct AgentQuotaToggle: View {
     var compact = false
 
     var body: some View {
-        let label = "显示 \(Agents.name(key)) 额度"
+        let label = monitor.options.language.text("Show \(Agents.name(key)) quota", "显示 \(Agents.name(key)) 额度")
         let binding = Binding(get: { monitor.options.showsQuota(for: key) },
                               set: { monitor.options.setQuota($0, for: key) })
         if compact {
             Toggle(label, isOn: binding).toggleStyle(CompactSwitch())
         } else {
-            SettingsSegments(label, isOn: binding)
+            SettingsSwitch(label, isOn: binding)
         }
     }
 }

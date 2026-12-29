@@ -1,8 +1,8 @@
 import Foundation
 
 struct VersionCheck {
-    static let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.8"
-    static let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 20
+    static let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.9"
+    static let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 21
 
     // Registration is local to this Mac, outside the distributable app.
     static var localBuild: URL? {
@@ -18,7 +18,7 @@ struct VersionCheck {
     private(set) var remote = ReleaseProbe.Remote.disabled
     private(set) var localChecked = false
     private(set) var stage: OrbitUpdate.Stage?
-    private(set) var updateError: String?
+    private var failure: Error?
 
     var canCancel: Bool {
         if case .downloading = stage { return true }
@@ -33,13 +33,13 @@ struct VersionCheck {
         localChecked = result.localChecked
         available = result.available
         hasInstaller = available.flatMap { OrbitUpdate.installer(for: $0, current: Self.installed) } != nil
-        updateError = nil
+        failure = nil
     }
 
     mutating func beginInstall(_ release: ReleaseProbe.Release) -> Bool {
         guard !checking, stage == nil, available == release, hasInstaller else { return false }
         stage = .downloading(0)
-        updateError = nil
+        failure = nil
         return true
     }
 
@@ -52,41 +52,64 @@ struct VersionCheck {
         }
     }
 
-    mutating func endInstall(error: String?) {
+    mutating func endInstall(error: Error?) {
         stage = nil
-        updateError = error
+        failure = error
     }
 
-    var summary: String {
-        if checking { return "正在检查更新…" }
-        guard lastAttempt != nil else { return "尚未检查更新" }
+    func updateError(in language: OrbitLanguage) -> String? {
+        guard let failure else { return nil }
+        if let update = failure as? OrbitUpdate.Failure { return update.message(in: language) }
+        if let download = failure as? ReleaseDownload.Failure { return download.message(in: language) }
+        let error = failure as NSError
+        return language.text("Couldn’t update Orbit. Try again.", "无法更新 Orbit，请重试。")
+            + " (\(error.domain) \(error.code))"
+    }
+
+    func summary(in language: OrbitLanguage) -> String {
+        if checking { return language.text("Checking for updates…", "正在检查更新…") }
+        guard lastAttempt != nil else { return language.text("Not checked yet", "尚未检查更新") }
+        let local = localChecked ? language.text("Local build up to date · ", "本机已是最新 · ") : ""
         switch remote {
-        case .checked: return "已是最新版本"
-        case .unpublished: return localChecked ? "本机已是最新 · 暂无公开版本" : "暂无公开版本"
-        case .unavailable: return localChecked ? "本机已是最新 · 联网检查失败" : "联网检查失败"
-        case .disabled: return localChecked ? "本机已是最新" : "未找到更新源"
+        case .checked: return language.text("Orbit is up to date", "已是最新版本")
+        case .unpublished: return local + language.text("No public release yet", "暂无公开版本")
+        case .unavailable: return local + language.text("Online check failed", "联网检查失败")
+        case .disabled:
+            return localChecked ? language.text("Local build up to date", "本机已是最新")
+                : language.text("No update source found", "未找到更新源")
         }
     }
 
-    var actionTitle: String {
+    func actionTitle(in language: OrbitLanguage) -> String {
         guard let available else { return "" }
         if available.url.isFileURL {
             let suffix = available.build.map { " (\($0))" } ?? ""
-            return "查看本机新版 \(available.version)" + suffix
+            return language.text("Show local build ", "查看本机新版 ") + available.version + suffix
         }
-        if !hasInstaller { return "手动更新 \(available.version)" }
-        return (updateError == nil ? "更新并重启 " : "重试并重启 ") + available.version
+        if !hasInstaller { return language.text("Update manually ", "手动更新 ") + available.version }
+        let action = failure == nil ? language.text("Update and Restart", "更新并重启")
+            : language.text("Retry and Restart", "重试并重启")
+        return "\(action) \(available.version)"
     }
 
-    var details: String {
-        var lines = ["Orbit 当前版本 \(Self.installed) (\(Self.build))"]
-        if let lastAttempt { lines.append("上次检查 " + lastAttempt.formatted(date: .abbreviated, time: .shortened)) }
-        if let updateError { lines.append(updateError) }
+    func details(in language: OrbitLanguage) -> String {
+        var lines = [language.text("Installed version", "Orbit 当前版本") + " \(Self.installed) (\(Self.build))"]
+        if let lastAttempt {
+            let date = lastAttempt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: language.locale))
+            lines.append(language.text("Last checked ", "上次检查 ") + date)
+        }
+        if let message = updateError(in: language) { lines.append(message) }
         if let available {
-            if available.url.isFileURL { lines.append("在访达中显示新版本") }
-            else if hasInstaller { lines.append("下载并安装 Orbit \(available.version)，完成后自动重启 Orbit") }
-            else { lines.append("暂无可自动安装的更新包，前往 GitHub 发布页手动下载") }
-        } else { lines.append(summary) }
+            if available.url.isFileURL {
+                lines.append(language.text("Show the new version in Finder", "在访达中显示新版本"))
+            } else if hasInstaller {
+                lines.append(language.text("Download and install Orbit \(available.version), then restart automatically.",
+                                           "下载并安装 Orbit \(available.version)，完成后自动重启 Orbit"))
+            } else {
+                lines.append(language.text("No automatic installer available. Download the release from GitHub.",
+                                           "暂无可自动安装的更新包，前往 GitHub 发布页手动下载"))
+            }
+        } else { lines.append(summary(in: language)) }
         return lines.joined(separator: "\n")
     }
 }

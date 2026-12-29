@@ -11,7 +11,16 @@ struct CursorUsage: Sendable {
         case login = "请运行 cursor-agent login"
         case unavailable = "无法查询 Cursor 用量"
         case noPlan = "未返回套餐额度"
-        var errorDescription: String? { rawValue }
+        var errorDescription: String? { message(in: .english) }
+
+        func message(in language: OrbitLanguage) -> String {
+            if language == .chinese { return rawValue }
+            return switch self {
+            case .login: "Run cursor-agent login"
+            case .unavailable: "Cursor usage unavailable"
+            case .noPlan: "Plan quota unavailable"
+            }
+        }
     }
 
     static func read() async throws -> Self {

@@ -6,11 +6,15 @@ import WidgetKit
 #endif
 struct DeskWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: DeskReport.kind, provider: DeskProvider()) { entry in
+        let provider = DeskProvider()
+        let language = provider.read()?.language ?? .english
+        return StaticConfiguration(kind: DeskReport.kind, provider: provider) { entry in
             DeskView(entry: entry)
         }
         .configurationDisplayName("Orbit")
-        .description("查看运行状态、全部 Token、近 7 天趋势和最近两家服务的剩余额度。")
+        .description(Text(language.text(
+            "Track agent status, token usage, seven-day trends and quotas for your two most recent providers.",
+            "查看运行状态、全部 Token、近 7 天趋势和最近两家服务的剩余额度。")))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
@@ -19,6 +23,7 @@ struct DeskWidget: Widget {
 struct DeskEntry: TimelineEntry {
     let date: Date
     let report: DeskReport?
+    var language: OrbitLanguage { report?.language ?? .english }
 
     // Two missed one-minute host updates make a running/waiting signal unreliable.
     static let statusLifetime: TimeInterval = 120
@@ -42,11 +47,11 @@ struct DeskEntry: TimelineEntry {
         return recentSamples(report.series, from: report.stamp, to: date, calendar: calendar)
     }
 
-    static func change(_ samples: [Int?]) -> String {
+    static func change(_ samples: [Int?], language: OrbitLanguage = .english) -> String {
         guard samples.count == 7, let today = samples[6], let first = samples[0],
               first > 0 else { return "—" }
         let percent = ((Double(today) / Double(first) - 1) * 100).rounded()
-        let number = abs(percent).formatted(.number.precision(.fractionLength(0)))
+        let number = abs(percent).formatted(.number.precision(.fractionLength(0)).locale(language.locale))
         return (percent > 0 ? "+" : percent < 0 ? "−" : "") + number + "%"
     }
 
@@ -102,7 +107,7 @@ struct DeskEntry: TimelineEntry {
         return dates.filter { $0 >= date }.sorted()
     }
 
-    static func gallery(at now: Date) -> DeskEntry {
+    static func gallery(at now: Date, language: OrbitLanguage = .english) -> DeskEntry {
         let samples: [Int?] = [153_700_000, 75_600_000, 42_300_000, 99_500_000,
                                125_000_000, 53_600_000, 123_300_000]
         let history: [Int?] = (0..<105).map { index in
@@ -120,7 +125,7 @@ struct DeskEntry: TimelineEntry {
                 ], credits: 0, activity: now)
             ], activityDays: history + samples,
             leaders: ["gpt-5.4": 99_200_000, "gemini-3-pro": 16_300_000,
-                      "claude-sonnet-4": 7_400_000, "grok-4": 400_000]))
+                      "claude-sonnet-4": 7_400_000, "grok-4": 400_000], language: language))
     }
 }
 
@@ -129,14 +134,16 @@ private struct DeskProvider: TimelineProvider {
         DeskEntry(date: Date(), report: nil)
     }
 
-    private func read() -> DeskReport? {
+    func read() -> DeskReport? {
         guard let data = try? Data(contentsOf: DeskReport.file) else { return nil }
         return try? JSONDecoder().decode(DeskReport.self, from: data)
     }
 
     func getSnapshot(in context: Context, completion: @escaping @Sendable (DeskEntry) -> Void) {
         let now = Date()
-        completion(context.isPreview ? .gallery(at: now) : DeskEntry(date: now, report: read()))
+        let report = read()
+        completion(context.isPreview ? .gallery(at: now, language: report?.language ?? .english)
+                                     : DeskEntry(date: now, report: report))
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<DeskEntry>) -> Void) {
@@ -167,10 +174,10 @@ struct DeskBackground: View {
     }
 }
 
-private func compactCount(_ value: Int) -> String {
+private func compactCount(_ value: Int, language: OrbitLanguage) -> String {
     for (scale, unit) in [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")] where value >= scale {
         let number = Double(value) / Double(scale)
-        return number.formatted(.number.precision(.fractionLength(0...1))) + unit
+        return number.formatted(.number.precision(.fractionLength(0...1)).locale(language.locale)) + unit
     }
     return String(value)
 }
@@ -184,17 +191,25 @@ struct DeskStatus {
     let state: String
     let tint: Color
 
-    init?(_ headline: String) {
+    init?(_ headline: String, language: OrbitLanguage = .english) {
         guard let divider = headline.lastIndex(of: "·") else { return nil }
         agent = headline[..<divider].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !agent.isEmpty else { return nil }
-        state = headline[headline.index(after: divider)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = headline[headline.index(after: divider)...].trimmingCharacters(in: .whitespacesAndNewlines)
         // Match the Agent activity panel's Lamp.readable colors.
-        switch state {
-        case "Run": tint = .red
-        case "Wait": tint = .orange
-        case "Idle": tint = Color(red: 0.09, green: 0.68, blue: 0.44)
-        case "Load": tint = .secondary
+        switch code {
+        case "Run":
+            tint = .red
+            state = language.text(code, "执行中")
+        case "Wait":
+            tint = .orange
+            state = language.text(code, "等待")
+        case "Idle":
+            tint = Color(red: 0.09, green: 0.68, blue: 0.44)
+            state = language.text(code, "空闲")
+        case "Load":
+            tint = .secondary
+            state = language.text(code, "读取中")
         default: return nil
         }
     }
@@ -203,12 +218,15 @@ struct DeskStatus {
 private struct DeskSignal: View {
     let entry: DeskEntry
     var compact = false
+    private var language: OrbitLanguage { entry.language }
 
     var body: some View {
         Group {
             if let headline = entry.liveStatus {
+                let status = DeskStatus(headline, language: language)
+                let label = status.map { "\($0.agent) · \($0.state)" } ?? headline
                 HStack(spacing: compact ? 4 : 5) {
-                    if let status = DeskStatus(headline) {
+                    if let status {
                         Text(status.agent)
                         Circle().fill(status.tint)
                             .frame(width: compact ? 4.5 : 5.5, height: compact ? 4.5 : 5.5)
@@ -223,13 +241,15 @@ private struct DeskSignal: View {
                 .minimumScaleFactor(0.78)
                 .truncationMode(.middle)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("运行状态，\(headline)")
+                .accessibilityLabel(language.text("Status, \(label)", "运行状态，\(label)"))
             } else if let stamp = entry.report?.stamp {
                 let sameDay = Calendar.current.isDate(stamp, inSameDayAs: entry.date)
-                Text("更新于 " + stamp.formatted(date: sameDay ? .omitted : .numeric, time: .shortened))
-                    .accessibilityLabel("上次更新于 \(stamp.formatted())")
+                let date = stamp.formatted(Date.FormatStyle(date: sameDay ? .omitted : .numeric, time: .shortened)
+                    .locale(language.locale))
+                Text(language.text("Updated \(date)", "更新于 \(date)"))
+                    .accessibilityLabel(language.text("Last updated \(date)", "上次更新于 \(date)"))
             } else {
-                Text("待同步")
+                Text(language.text("Sync pending", "待同步"))
             }
         }
         .font(.system(size: compact ? 9 : 10.5, weight: .medium))
@@ -240,6 +260,7 @@ private struct DeskSignal: View {
 struct DeskCard: View {
     let entry: DeskEntry
     let family: WidgetFamily
+    private var language: OrbitLanguage { entry.language }
     private var small: Bool { family == .systemSmall }
     private var large: Bool { family == .systemLarge }
 
@@ -254,7 +275,7 @@ struct DeskCard: View {
                 if entry.report == nil {
                     VStack(spacing: 4) {
                         Text("Orbit").font(.system(size: 24, weight: .semibold))
-                        Text("打开 Orbit 同步用量").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(language.text("Open Orbit to sync", "打开 Orbit 同步用量")).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -281,8 +302,9 @@ struct DeskCard: View {
                     if large {
                         HStack(spacing: 23) {
                             ActivityView(history: entry.history(), now: entry.date,
-                                         activeDayCount: entry.report?.activeDayCount)
-                            ModelList(models: entry.models(), today: week[6], estimated: entry.report?.grokSnapshotModels ?? [])
+                                         activeDayCount: entry.report?.activeDayCount, language: language)
+                            ModelList(models: entry.models(), today: week[6],
+                                      estimated: entry.report?.grokSnapshotModels ?? [], language: language)
                         }
                         .padding(.top, height * 0.029)
                         .padding(.bottom, height * 0.035)
@@ -293,32 +315,34 @@ struct DeskCard: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
+        .environment(\.locale, language.locale)
     }
 
     private var title: some View {
-        Text("TODAY")
+        Text(language.text("TODAY", "今天"))
             .font(.system(size: small ? 9 : 10.5, weight: .medium))
             .foregroundStyle(.secondary)
             .fixedSize()
     }
 
     private func change(_ week: [Int?]) -> some View {
-        Text(DeskEntry.change(week))
+        let change = DeskEntry.change(week, language: language)
+        return Text(change)
             .font(.system(size: small ? 9 : 10.5, weight: .medium))
             .foregroundStyle(.secondary)
-            .accessibilityLabel("与七天趋势首日相比")
-            .accessibilityValue(DeskEntry.change(week))
+            .accessibilityLabel(language.text("Change since the first day of the week shown", "与七天趋势首日相比"))
+            .accessibilityValue(change)
     }
 
     private func total(_ count: Int?) -> some View {
-        Text(count.map { (entry.report?.grokSnapshotModels == nil ? "" : "≈") + compactCount($0) } ?? "—")
+        Text(count.map { (entry.report?.grokSnapshotModels == nil ? "" : "≈") + compactCount($0, language: language) } ?? "—")
             .font(.system(size: small ? 25 : large ? 39 : 36, weight: .semibold))
             .monospacedDigit()
             .tracking(small ? 0 : 0.3)
             .minimumScaleFactor(0.55)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel("今日全部 Token")
-            .accessibilityValue(count.map { $0.formatted() } ?? "暂无数据")
+            .accessibilityLabel(language.text("Total tokens today", "今日全部 Token"))
+            .accessibilityValue(count.map { $0.formatted(.number.locale(language.locale)) } ?? language.text("No data", "暂无数据"))
     }
 
     private func trend(_ week: [Int?]) -> some View {
@@ -337,15 +361,16 @@ struct DeskCard: View {
                 }
                 .widgetAccentable()
             } else {
-                Text(small ? "暂无记录" : "近 7 天暂无记录")
+                Text(small ? language.text("No data", "暂无记录") : language.text("No data in 7 days", "近 7 天暂无记录"))
                     .font(.system(size: small ? 9 : 11))
                     .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("近七天全部 Token")
-        .accessibilityValue(week.map { $0.map(String.init) ?? "缺测" }.joined(separator: "，"))
+        .accessibilityLabel(language.text("Tokens over the last 7 days", "近七天全部 Token"))
+        .accessibilityValue(week.map { $0.map(String.init) ?? language.text("missing", "缺测") }
+            .joined(separator: language.text(", ", "，")))
     }
 
     private func largeHeader(_ week: [Int?]) -> some View {
@@ -419,10 +444,10 @@ struct DeskCard: View {
     private func quotaRows(_ budgets: [Budget]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if large {
-                Text("额度").sectionLabel()
+                Text(language.text("Quotas", "额度")).sectionLabel()
             }
             ForEach(budgets, id: \.source) { budget in
-                QuotaRow(budget: budget, time: entry.date, family: family)
+                QuotaRow(budget: budget, time: entry.date, family: family, language: language)
                     .frame(maxHeight: .infinity)
             }
         }
@@ -432,18 +457,18 @@ struct DeskCard: View {
 }
 
 extension Allowance {
-    var title: String {
+    func title(in language: OrbitLanguage) -> String {
         switch minutes {
-        case 300: "5-hour"
-        case 10080: "Weekly"
+        case 300: language.text("5-hour", "5 小时")
+        case 10080: language.text("Weekly", "每周")
         default: label
         }
     }
 
-    func resetText(at date: Date) -> String {
-        guard let renews else { return "重置时间 —" }
+    func resetText(at date: Date, language: OrbitLanguage = .english) -> String {
+        guard let renews else { return language.text("Reset —", "重置时间 —") }
         let interval = renews.timeIntervalSince(date)
-        guard interval > 0 else { return "等待更新" }
+        guard interval > 0 else { return language.text("Pending update", "等待更新") }
         let minutes = Int(ceil(interval / 60))
         let hours = minutes / 60
         let days = hours / 24
@@ -455,7 +480,7 @@ extension Allowance {
         } else {
             text = "\(minutes)m"
         }
-        return text + " 后重置"
+        return language.text("Resets in \(text)", "\(text) 后重置")
     }
 }
 
@@ -463,6 +488,7 @@ private struct QuotaRow: View {
     let budget: Budget
     let time: Date
     let family: WidgetFamily
+    let language: OrbitLanguage
     @Environment(\.colorScheme) private var scheme
 
     private var small: Bool { family == .systemSmall }
@@ -510,12 +536,12 @@ private struct QuotaRow: View {
     }
 
     private var resets: some View {
-        let text = budget.credits.map { "\($0) 次" } ?? "—"
+        let text = budget.credits.map { language.text(String($0), "\($0) 次") } ?? "—"
         return HStack(spacing: 2) {
             if let stamp = budget.sessionStamp {
                 Text(stamp, format: .dateTime.hour().minute())
             }
-            Text(small ? "重置 \(text)" : "可重置 \(text)")
+            Text(language.text("Resets \(text)", small ? "重置 \(text)" : "可重置 \(text)"))
         }
         .font(.system(size: small ? 8 : 8.5))
         .foregroundStyle(.secondary.opacity(0.85))
@@ -523,7 +549,7 @@ private struct QuotaRow: View {
 
     @ViewBuilder private func meters(_ windows: [Allowance]) -> some View {
         if windows.isEmpty {
-            Text("暂无额度数据")
+            Text(language.text("No quota data", "暂无额度数据"))
                 .font(.system(size: small ? 9 : 10))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -533,17 +559,17 @@ private struct QuotaRow: View {
                     let expired = window.renews.map { $0 <= time } ?? false
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 2) {
-                            Text(small ? window.label : window.title)
+                            Text(small ? window.label : window.title(in: language))
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 0)
                             let percent = expired ? "—" : "\(window.percent)%"
-                            Text(small ? percent : "剩余 \(percent)")
+                            Text(small ? percent : language.text("\(percent) left", "剩余 \(percent)"))
                         }
                         .font(.system(size: small ? 9 : 9.5, weight: .medium))
                         .tracking(-0.08)
                         Meter(fraction: expired ? 0 : Double(window.percent) / 100, tint: tint)
                         if !small {
-                            Text(window.resetText(at: time))
+                            Text(window.resetText(at: time, language: language))
                                 .font(.system(size: 8.5))
                                 .foregroundStyle(.secondary.opacity(0.83))
                         }
@@ -593,14 +619,15 @@ private struct ActivityView: View {
     let history: [Int?]
     let now: Date
     let activeDayCount: Int?
+    let language: OrbitLanguage
 
     var body: some View {
         let known = history.compactMap { $0 }
         let activeCount = known.filter { $0 > 0 }.count
-        let grid = ActivityGrid(history: history, now: now)
+        let grid = ActivityGrid(history: history, now: now, calendar: language.locale.calendar)
         let peak = Double(max(1, grid.samples.compactMap { $0 }.max() ?? 1))
         VStack(alignment: .leading, spacing: 0) {
-            Text("活动").sectionLabel(size: 10)
+            Text(language.text("Activity", "活动")).sectionLabel(size: 10)
             Spacer(minLength: 4)
             Canvas { context, size in
                 let xStep = size.width / 16
@@ -621,13 +648,15 @@ private struct ActivityView: View {
                 }
             }
             .aspectRatio(16 / 7, contentMode: .fit)
-            .accessibilityLabel("近 112 天用量，缺测 \(112 - known.count) 天")
+            .accessibilityLabel(language.text("Usage over 112 days, \(112 - known.count) missing",
+                                              "近 112 天用量，缺测 \(112 - known.count) 天"))
+            let monthNames = language.locale.calendar.shortMonthSymbols
             GeometryReader { proxy in
                 ForEach(grid.months.indices, id: \.self) { index in
                     let month = grid.months[index]
                     let x = CGFloat(month.column) * proxy.size.width / 16
                     if index == grid.months.count - 1 || grid.months[index + 1].column - month.column >= 3 {
-                        Text("\(month.number)月")
+                        Text(monthNames[month.number - 1])
                             .offset(x: min(x, max(0, proxy.size.width - 22)))
                     }
                 }
@@ -637,8 +666,9 @@ private struct ActivityView: View {
             .foregroundStyle(.secondary.opacity(0.82))
             .padding(.top, 3)
             Spacer(minLength: 3)
-            let recent = known.isEmpty ? "暂无活动记录" : "近 112 天活跃 \(activeCount) 天"
-            Text(activeDayCount.map { "活跃 \($0) 天" } ?? recent)
+            let recent = known.isEmpty ? language.text("No activity", "暂无活动记录")
+                : language.text("Active on \(activeCount) of 112 days", "近 112 天活跃 \(activeCount) 天")
+            Text(activeDayCount.map { language.text($0 == 1 ? "1 active day" : "\($0) active days", "活跃 \($0) 天") } ?? recent)
                 .font(.system(size: 8.5, weight: .regular))
                 .foregroundStyle(.secondary)
         }
@@ -691,14 +721,15 @@ private struct ModelList: View {
     let models: [(key: String, value: Int)]
     let today: Int?
     let estimated: [String]
+    let language: OrbitLanguage
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let total = max(Double(today ?? 0), models.reduce(0.0) { $0 + Double($1.value) })
         VStack(alignment: .leading, spacing: 0) {
-            Text("模型").sectionLabel(size: 10)
+            Text(language.text("Models", "模型")).sectionLabel(size: 10)
             if models.isEmpty {
-                Text("暂无模型记录").emptyDetail()
+                Text(language.text("No model data", "暂无模型记录")).emptyDetail()
             } else {
                 ForEach(models.prefix(4), id: \.key) { model in
                     VStack(spacing: 3.5) {
@@ -712,7 +743,7 @@ private struct ModelList: View {
                                 .minimumScaleFactor(0.97)
                                 .truncationMode(.tail)
                             Spacer(minLength: 0)
-                            Text((estimated.contains(model.key) ? "≈" : "") + compactCount(model.value))
+                            Text((estimated.contains(model.key) ? "≈" : "") + compactCount(model.value, language: language))
                                 .font(.system(size: 9, weight: .medium))
                                 .fixedSize()
                                 .foregroundStyle(.secondary)

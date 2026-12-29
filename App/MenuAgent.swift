@@ -65,6 +65,9 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self, selector: #selector(menuBarsChanged(_:)),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(willSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil
+        )
         for name in [NSWindow.didChangeScreenNotification, NSWindow.didChangeOcclusionStateNotification,
                      NSWindow.didResizeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(menuBarsChanged(_:)),
@@ -149,7 +152,7 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     guard count > 0, sliding == nil else { continue }
                     if count == 1 {
                         // Even without a page change, the displayed countdown can cross a boundary.
-                        if options.showResetTime { render() }
+                        if options.showResetTime || options.quotaStyle == .forecast { render() }
                         continue
                     }
                     page = (page + 1) % count
@@ -165,10 +168,15 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .night: NSAppearance(named: .darkAqua)
         case .device: nil
         }
+        settingsWindow?.title = monitor.options.language.text("Orbit Settings", "Orbit 设置")
         settingsWindow?.appearance = appearance
         panel.appearance = appearance
         host.view.appearance = appearance
         host.view.window?.appearance = appearance
+    }
+
+    @objc private func willSleep(_ notification: Notification) {
+        monitor.timeline.disconnect()
     }
 
     @objc private func motionSettingChanged(_ notification: Notification) {
@@ -230,7 +238,8 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSWindowDelegate {
         badge.isHidden = !options.showBadge
         badge.show(options.face, work.lamp, moving: options.showBadge && !reduceMotion,
                    sampled: work.sampled, snapshots: snapshots, lowPower: options.lowPower)
-        let content = CompactItem.Content(options: options, work: work, budget: budget, now: now)
+        let estimate = monitor.menuEstimate(for: budget, now: now)
+        let content = CompactItem.Content(options: options, work: work, budget: budget, now: now, estimate: estimate)
         if content != lastContent {
             lastContent = content
             let target = CompactItem.image(content)
@@ -245,7 +254,7 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var spoken = options
         spoken.showStatus = true
         spoken.showLogo = true
-        let summary = spoken.menuCaption(work: work, budget: budget, now: now)
+        let summary = spoken.menuCaption(work: work, budget: budget, now: now, estimate: estimate)
         button.setAccessibilityLabel("Orbit \(work.sources) \(summary)")
     }
 

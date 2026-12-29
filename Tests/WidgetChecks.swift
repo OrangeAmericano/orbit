@@ -67,7 +67,11 @@ enum WidgetChecks {
                 ], credits: nil, activity: nil)
             ])
         let decoded = try JSONDecoder().decode(DeskReport.self, from: JSONEncoder().encode(report))
-        precondition(decoded == report)
+        precondition(decoded == report && decoded.language == .english)
+        var older = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report)) as! [String: Any]
+        older.removeValue(forKey: "language")
+        let previous = try JSONDecoder().decode(DeskReport.self, from: JSONSerialization.data(withJSONObject: older))
+        precondition(previous == report)
         let entry = DeskEntry(date: stamp, report: decoded)
         precondition(entry.week(calendar: calendar) == report.series)
         let tomorrow = DeskEntry(date: nextDay, report: decoded)
@@ -134,6 +138,10 @@ enum WidgetChecks {
         }
 
         let gallery = DeskEntry.gallery(at: stamp)
+        let chinese = DeskEntry.gallery(at: stamp, language: .chinese)
+        let restored = try JSONDecoder().decode(DeskReport.self, from: JSONEncoder().encode(chinese.report))
+        precondition(restored.language == .chinese && empty.language == .english)
+        precondition(DeskStatus("Codex · Run", language: restored.language)?.state == "执行中")
         let expiration = stamp.addingTimeInterval(DeskEntry.statusLifetime)
         precondition(gallery.liveStatus == "Codex · Run")
         let grouped = DeskStatus("  App · Codex  ·  Run  ")
@@ -184,9 +192,13 @@ enum WidgetChecks {
         precondition(DeskEntry.change([240, 0, 0, 108, 168, 40, 123]) == "−49%")
         precondition(DeskEntry.change([20, 0, 0, 0, 0, 0, 0]) == "−100%")
         let dual = gallery.report!.budgets[0].limits
-        precondition(dual.map { $0.resetText(at: stamp) } == ["18m 后重置", "3d 18h 后重置"])
-        precondition(dual[0].resetText(at: stamp.addingTimeInterval(18 * 60)) == "等待更新")
-        precondition(report.budgets[0].limits[0].resetText(at: stamp) == "重置时间 —")
+        precondition(dual.map { $0.resetText(at: stamp) } == ["Resets in 18m", "Resets in 3d 18h"])
+        precondition(dual.map { $0.resetText(at: stamp, language: .chinese) } == ["18m 后重置", "3d 18h 后重置"])
+        let reset = stamp.addingTimeInterval(18 * 60)
+        precondition(dual[0].resetText(at: reset) == "Pending update")
+        precondition(dual[0].resetText(at: reset, language: .chinese) == "等待更新")
+        precondition(report.budgets[0].limits[0].resetText(at: stamp) == "Reset —")
+        precondition(report.budgets[0].limits[0].resetText(at: stamp, language: .chinese) == "重置时间 —")
 
         let thursday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24))!
         let grid = ActivityGrid(history: Array(1...112).map(Optional.some), now: thursday, calendar: calendar)
@@ -201,7 +213,7 @@ enum WidgetChecks {
         precondition(summary.activeDayCount == 137 && gallery.report?.activeDayCount == nil)
         let singlePreview = DeskEntry(date: stamp, report: summary)
         var previews = [("gaps", entry), ("empty", empty), ("gallery", gallery),
-                        ("single", singlePreview), ("expired", expired)]
+                        ("single", singlePreview), ("expired", expired), ("chinese", chinese)]
         let quiet = DeskReport(stamp: stamp, headline: "Codex · Idle", badge: nil,
                                series: Array(repeating: 0, count: 7), budgets: [
                                 Budget(source: "Codex", tier: nil, limits: [

@@ -7,12 +7,18 @@ enum ReleaseDownload {
     enum Failure: LocalizedError {
         case invalidAsset, response, size, digest
 
-        var errorDescription: String? {
+        var errorDescription: String? { message(in: .english) }
+
+        func message(in language: OrbitLanguage) -> String {
             switch self {
-            case .invalidAsset: "更新包信息无效，请重新检查更新。"
-            case .response: "更新包下载地址或响应无效。"
-            case .size: "更新包大小与发布信息不一致。"
-            case .digest: "更新包 SHA-256 校验失败。"
+            case .invalidAsset:
+                language.text("Invalid installer information. Check for updates again.", "更新包信息无效，请重新检查更新。")
+            case .response:
+                language.text("Invalid download URL or response.", "更新包下载地址或响应无效。")
+            case .size:
+                language.text("The download size doesn’t match the release.", "更新包大小与发布信息不一致。")
+            case .digest:
+                language.text("The SHA-256 checksum of the download didn’t match.", "更新包 SHA-256 校验失败。")
             }
         }
     }

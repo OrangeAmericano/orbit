@@ -10,14 +10,29 @@ enum CodeAPIBalance {
         let currency: String
     }
 
-    enum Issue: String, LocalizedError {
-        case invalidKey = "请检查密钥格式。"
-        case endpoint = "请输入完整的 HTTPS 余额接口地址，不含账号、查询参数或片段。"
-        case unauthorized = "密钥无效或无权查询余额。"
-        case unavailable = "无法访问余额接口，请检查地址或稍后重试。"
-        case response = "未识别到有效的账户余额，请检查接口返回格式和币种。"
-        case keychain = "无法访问 Orbit 的登录钥匙串项目。"
-        var errorDescription: String? { rawValue }
+    enum Issue: LocalizedError, Equatable {
+        case invalidKey, endpoint, unauthorized, unavailable, response, keychain
+
+        var errorDescription: String? { message(in: .english) }
+
+        func message(in language: OrbitLanguage) -> String {
+            switch self {
+            case .invalidKey: language.text("Check the API key format.", "请检查密钥格式。")
+            case .endpoint:
+                language.text("Enter the full HTTPS balance URL without credentials, query parameters or fragments.",
+                              "请输入完整的 HTTPS 余额接口地址，不含账号、查询参数或片段。")
+            case .unauthorized:
+                language.text("The API key is invalid or lacks permission to read the balance.", "密钥无效或无权查询余额。")
+            case .unavailable:
+                language.text("Couldn’t reach the balance endpoint. Check the URL or try again later.",
+                              "无法访问余额接口，请检查地址或稍后重试。")
+            case .response:
+                language.text("Couldn’t read the balance. Check the response format and currency.",
+                              "未识别到有效的账户余额，请检查接口返回格式和币种。")
+            case .keychain:
+                language.text("Couldn’t access Orbit’s login keychain item.", "无法访问 Orbit 的登录钥匙串项目。")
+            }
+        }
     }
 
     static func normalize(_ raw: String) throws -> String {
@@ -185,7 +200,7 @@ enum CodeAPIBalance {
         if status == errSecItemNotFound {
             var entry = item
             entry[kSecValueData as String] = bytes
-            entry[kSecAttrLabel as String] = "Orbit · 厂商余额"
+            entry[kSecAttrLabel as String] = "Orbit · Balances"
             guard SecItemAdd(entry as CFDictionary, nil) == errSecSuccess else { throw Issue.keychain }
         } else if status != errSecSuccess { throw Issue.keychain }
     }

@@ -6,7 +6,7 @@
   See which agents are working and which are waiting for you.
 </p>
 <p align="center">
-  <a href="https://github.com/OrangeAmericano/orbit/releases/download/v0.8.8/Orbit-0.8.8-arm64.dmg"><strong>Download v0.8.8</strong></a>
+  <a href="https://github.com/OrangeAmericano/orbit/releases/download/v0.8.9/Orbit-0.8.9-arm64.dmg"><strong>Download v0.8.9</strong></a>
   · <a href="https://github.com/OrangeAmericano/orbit/releases/latest">Releases</a>
   · <a href="docs/guide-en.md">Guide</a>
   · <a href="README.md">简体中文</a>
@@ -44,9 +44,9 @@ In the sample data above, **82%** in the menu bar matches the remaining five-hou
 
 ## Install
 
-Requires **Apple silicon and macOS 14 or later**. If upgrading, click **退出** (Quit) in the lower-right corner of the Orbit panel first. Open the DMG, drag **Orbit.app** to **Applications**, replace the old copy if prompted, and launch Orbit from Applications. The interface is in Simplified Chinese with English status labels.
+Requires **Apple silicon and macOS 14 or later**. If upgrading, click **Quit** in the lower-right corner of the Orbit panel first. Open the DMG, drag **Orbit.app** to **Applications**, replace the old copy if prompted, and launch Orbit from Applications. Orbit defaults to English. To switch to Simplified Chinese, right-click the menu bar icon and choose **General → Language → 简体中文**.
 
-Orbit is signed ad hoc and hasn’t been notarized by Apple. Follow the [installation guide](docs/guide-en.md#install-orbit) to verify the [SHA-256 checksum](https://github.com/OrangeAmericano/orbit/releases/download/v0.8.8/SHA256SUMS.txt) before opening it.
+Orbit is signed ad hoc and hasn’t been notarized by Apple. Follow the [installation guide](docs/guide-en.md#install-orbit) to verify the [SHA-256 checksum](https://github.com/OrangeAmericano/orbit/releases/download/v0.8.9/SHA256SUMS.txt) before opening it.
 
 [Supported agents](docs/guide-en.md#data-sources-and-limits) · [Privacy](docs/guide-en.md#privacy-and-compatibility) · [Build and test](docs/guide-en.md#building-and-testing)
 

@@ -40,12 +40,16 @@ enum CompactItem {
     private static let labelWidth = ["5h", "7d"].map { TextRun($0, size: singleSize).width }.max()!
     private static let valueWidth = max(TextRun("100%", size: singleSize, weight: .semibold).width,
                                         TextRun("≈100%", size: stackedSize, weight: .semibold).width)
+    private static let forecastWidth = ["100% · 约23h59m", "100% · Until reset", "100% · ~23h59m", "100% · 至重置"]
+        .map { TextRun($0, size: singleSize, weight: .semibold).width }.max()! + 2
+
     private static func quotaInset(_ options: Options) -> CGFloat {
         // Leave room for the first glyph's antialiasing inside the rolling strip.
         options.showLogo ? logoSize + 3 : 1
     }
 
     private static func quotaWidth(_ options: Options) -> CGFloat {
+        if options.quotaStyle == .forecast { return quotaInset(options) + forecastWidth }
         let label = options.quotaStyle == .percent ? 0 : labelWidth + 3
         return quotaInset(options) + label + valueWidth
     }
@@ -57,8 +61,8 @@ enum CompactItem {
     }
 
     static func image(options: Options, work: Workload, budget: Budget?, now: Date = Date(),
-                      badgeWidth: CGFloat? = nil) -> NSImage {
-        image(Content(options: options, work: work, budget: budget, now: now), badgeWidth: badgeWidth)
+                      badgeWidth: CGFloat? = nil, estimate: String? = nil) -> NSImage {
+        image(Content(options: options, work: work, budget: budget, now: now, estimate: estimate), badgeWidth: badgeWidth)
     }
 
     // Compare what the menu will actually draw. Token counts, timestamps and
@@ -73,7 +77,7 @@ enum CompactItem {
         let logo: String?
         let rows: [Row]
 
-        init(options: Options, work: Workload, budget: Budget?, now: Date) {
+        init(options: Options, work: Workload, budget: Budget?, now: Date, estimate: String? = nil) {
             self.options = options
             let visible = budget.map { options.showsQuota(for: $0.source) } == true
             let limits = options.showQuota && visible ? budget?.menuLimits(options.quotaStyle) ?? [] : []
@@ -82,11 +86,12 @@ enum CompactItem {
             let marker = budget?.sessionStamp == nil ? "" : "≈"
             rows = limits.map { window in
                 let label: String? = switch options.quotaStyle {
-                case .percent: nil
+                case .percent, .forecast: nil
                 case .period: window.label
                 case .countdown: window.menuResetText(at: now)
                 }
-                return Row(label: label, value: "\(marker)\(window.percent)%")
+                let suffix = options.quotaStyle == .forecast && marker.isEmpty ? estimate.map { " · " + $0 } ?? "" : ""
+                return Row(label: label, value: "\(marker)\(window.percent)%" + suffix)
             }
         }
     }
@@ -116,7 +121,7 @@ enum CompactItem {
                 logo.draw(in: NSRect(x: quotaX, y: (18 - logoSize) / 2, width: logoSize, height: logoSize))
             }
             let labelX = quotaX + quotaInset(options)
-            let valueX = labelX + (options.quotaStyle == .percent ? 0 : labelWidth + 3)
+            let valueX = labelX + (windows.first?.label == nil ? 0 : labelWidth + 3)
             let stacked = windows.count > 1
             let size = stacked ? stackedSize : singleSize
             for (index, window) in windows.enumerated() {
@@ -125,7 +130,7 @@ enum CompactItem {
                     TextRun(label, size: size).draw(in: context, x: labelX, centerY: centerY, maxWidth: labelWidth)
                 }
                 let value = TextRun(window.value, size: size, weight: .semibold)
-                value.draw(in: context, x: valueX, centerY: centerY, maxWidth: valueWidth)
+                value.draw(in: context, x: valueX, centerY: centerY, maxWidth: options.quotaStyle == .forecast ? forecastWidth : valueWidth)
             }
         }
     }

@@ -36,11 +36,19 @@ struct BalanceService: Sendable {
 
     enum Operation: Equatable { case refresh, connect, disconnect }
 
-    enum Problem: String, LocalizedError {
-        case missing = "未找到已保存的 Key，请重新添加。"
-        case name = "请填写不超过 48 个字符的厂商名称。"
-        case embeddedKey = "请勿在厂商名称或接口地址中填写密钥。"
-        var errorDescription: String? { rawValue }
+    enum Problem: Error {
+        case missing, name, embeddedKey, api(CodeAPIBalance.Issue), unknown
+
+        func message(in language: OrbitLanguage) -> String {
+            switch self {
+            case .missing: language.text("Saved API key unavailable. Add it again.", "未找到已保存的 Key，请重新添加。")
+            case .name: language.text("Enter a provider name of up to 48 characters.", "请填写不超过 48 个字符的厂商名称。")
+            case .embeddedKey:
+                language.text("Remove the API key from the provider name or URL.", "请勿在厂商名称或接口地址中填写密钥。")
+            case .api(let issue): issue.message(in: language)
+            case .unknown: language.text("Couldn’t check the balance. Try again later.", "无法查询余额，请稍后重试。")
+            }
+        }
     }
 
     func perform(_ operation: Operation, for provider: Options.BalanceProvider,
@@ -69,15 +77,15 @@ struct BalanceState {
     var amount: Decimal?
     var currency = "USD"
     var updated: Date?
-    var error: String?
-    var editingError: String?
+    var error: BalanceService.Problem?
+    var editingError: BalanceService.Problem?
     var operation: BalanceService.Operation?
     var nextCheck = Date.distantPast
 
-    var display: String {
+    func display(in language: OrbitLanguage) -> String {
         if let amount { return CodeAPIBalance.text(amount, currency: currency) }
-        if operation != nil { return "查询中…" }
-        return error == nil ? "—" : "查询失败"
+        if operation != nil { return language.text("Checking…", "查询中…") }
+        return error == nil ? "—" : language.text("Check failed", "查询失败")
     }
 }
 
@@ -118,12 +126,12 @@ extension Console {
             candidate.endpoint = candidate.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
             guard (1...48).contains(candidate.name.count),
                   candidate.name.rangeOfCharacter(from: .controlCharacters) == nil else {
-                balances[id, default: .init()].editingError = BalanceService.Problem.name.rawValue
+                balances[id, default: .init()].editingError = .name
                 return
             }
             guard (stored == nil || stored?.endpoint == candidate.endpoint),
                   (try? CodeAPIBalance.address(candidate.endpoint)) != nil else {
-                balances[id, default: .init()].editingError = CodeAPIBalance.Issue.endpoint.rawValue
+                balances[id, default: .init()].editingError = .api(.endpoint)
                 return
             }
             if stored != nil, key.isEmpty {
@@ -148,13 +156,13 @@ extension Console {
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                let message = (error as? CodeAPIBalance.Issue)?.rawValue
-                    ?? (error as? BalanceService.Problem)?.rawValue ?? "无法查询余额，请稍后重试。"
+                let problem = (error as? CodeAPIBalance.Issue).map(BalanceService.Problem.api)
+                    ?? (error as? BalanceService.Problem) ?? .unknown
                 if operation == .refresh {
-                    balances[id] = BalanceState(error: message, nextCheck: now.addingTimeInterval(300))
+                    balances[id] = BalanceState(error: problem, nextCheck: now.addingTimeInterval(300))
                 } else {
                     balances[id]?.operation = nil
-                    balances[id]?.editingError = message
+                    balances[id]?.editingError = problem
                 }
             }
             self?.balanceTasks[id] = nil

@@ -4,12 +4,14 @@ enum AllowanceProbe {
     enum Failure: LocalizedError {
         case missing(String), timedOut, failed, noAllowance
 
-        var errorDescription: String? {
+        var errorDescription: String? { message(in: .english) }
+
+        func message(in language: OrbitLanguage) -> String {
             switch self {
-            case .missing(let name): "未找到 \(name) 命令"
-            case .timedOut: "查询额度超时"
-            case .failed: "命令执行失败，请检查本机 CLI 的登录状态"
-            case .noAllowance: "CLI 未返回可用的额度数据"
+            case .missing(let name): language.text("Couldn’t find the \(name) command", "未找到 \(name) 命令")
+            case .timedOut: language.text("Quota request timed out", "查询额度超时")
+            case .failed: language.text("Command failed. Check your CLI sign-in.", "命令执行失败，请检查本机 CLI 的登录状态")
+            case .noAllowance: language.text("No quota data from the CLI", "CLI 未返回可用的额度数据")
             }
         }
     }
@@ -18,7 +20,7 @@ enum AllowanceProbe {
         // Keep stdin open until the RPC reply arrives. Closing it immediately can
         // make app-server exit right after initialize, before it reads the limits.
         let requests = """
-        {"method":"initialize","id":1,"params":{"clientInfo":{"name":"orbit","version":"0.8.8"},"capabilities":{"experimentalApi":true}}}
+        {"method":"initialize","id":1,"params":{"clientInfo":{"name":"orbit","version":"0.8.9"},"capabilities":{"experimentalApi":true}}}
         {"method":"initialized","params":{}}
         {"method":"account/rateLimits/read","id":2,"params":null}
 

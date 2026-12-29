@@ -20,6 +20,7 @@ enum QuotaStyle: String, CaseIterable {
     case percent = "仅百分比"
     case period = "额度周期"
     case countdown = "重置时间"
+    case forecast = "续航和百分比"
 }
 
 enum Face: String, Codable, CaseIterable {
@@ -40,12 +41,38 @@ enum Face: String, Codable, CaseIterable {
         let name = try decoder.singleValueContainer().decode(String.self)
         self = name == "金渐层" ? .kitten : Face(rawValue: name) ?? .satellite
     }
+
+    func title(in language: OrbitLanguage) -> String {
+        if language == .chinese { return rawValue }
+        return switch self {
+        case .satellite: "Satellite"
+        case .lights: "Traffic Lights"
+        case .idea: "Bulb"
+        case .rotor: "Pinwheel"
+        case .cogs: "Gears"
+        case .terminal: "Terminal"
+        case .rocket: "Rocket"
+        case .equalizer: "Wave"
+        case .bounce: "Bounce"
+        case .bunny: "Pixel Bunny"
+        case .kitten: "Tabby"
+        }
+    }
 }
 
 enum Tone: String, Codable, CaseIterable {
     case device = "跟随系统"
     case day = "浅色"
     case night = "深色"
+
+    func title(in language: OrbitLanguage) -> String {
+        if language == .chinese { return rawValue }
+        return switch self {
+        case .device: "System"
+        case .day: "Light"
+        case .night: "Dark"
+        }
+    }
 }
 
 struct Options: Codable, Equatable {
@@ -53,6 +80,12 @@ struct Options: Codable, Equatable {
     var mode: ReadingMode
     var seconds: Int
     var tone: Tone
+    // Old preferences omit this key. Preserve their icon, appearance and quota choices.
+    private var preferredLanguage: OrbitLanguage?
+    var language: OrbitLanguage {
+        get { preferredLanguage ?? .english }
+        set { preferredLanguage = newValue == .english ? nil : newValue }
+    }
     var checkUpdates: Bool?
     var resetTimeEnabled: Bool?
     private var agentQuotaEnabled: Bool?
@@ -69,6 +102,7 @@ struct Options: Codable, Equatable {
     private var badgeEnabled: Bool?
     private var logoEnabled: Bool?
     private var percentOnly: Bool?
+    private var forecastEnabled: Bool?
     private var lowPowerEnabled: Bool?
 
     init(face: Face = .satellite, mode: ReadingMode = .both, seconds: Int = 5, tone: Tone = .device,
@@ -141,10 +175,12 @@ struct Options: Codable, Equatable {
     }
     var quotaStyle: QuotaStyle {
         get {
+            if forecastEnabled == true { return .forecast }
             if resetTimeEnabled == true { return .countdown }
             return percentOnly == true ? .percent : .period
         }
         set {
+            forecastEnabled = newValue == .forecast ? true : nil
             percentOnly = newValue == .percent ? true : nil
             resetTimeEnabled = newValue == .countdown
         }
@@ -154,17 +190,18 @@ struct Options: Codable, Equatable {
         set { quotaStyle = newValue ? .countdown : .period }
     }
 
-    func menuCaption(work: Workload, budget: Budget?, now: Date) -> String {
+    func menuCaption(work: Workload, budget: Budget?, now: Date, estimate: String? = nil) -> String {
         guard showQuota, let budget, showsQuota(for: budget.source),
-              let window = budget.menuLimits(quotaStyle).first else { return work.text }
+              let window = budget.menuLimits(quotaStyle).first else { return work.text(in: language) }
         let quota: String?
-        if quotaStyle == .percent {
+        if quotaStyle == .percent || quotaStyle == .forecast {
             let name = showLogo ? budget.source + "  " : ""
-            quota = name + (budget.sessionStamp == nil ? "" : "≈") + "\(window.percent)%"
+            let suffix = quotaStyle == .forecast && budget.sessionStamp == nil ? estimate.map { " · " + $0 } ?? "" : ""
+            quota = name + (budget.sessionStamp == nil ? "" : "≈") + "\(window.percent)%" + suffix
         } else {
-            quota = budget.shortText(resetTimesAt: showResetTime ? now : nil, showSource: showLogo)
+            quota = budget.shortText(resetTimesAt: showResetTime ? now : nil, showSource: showLogo, language: language)
         }
-        return mode.caption(state: work.text, allowance: quota)
+        return mode.caption(state: work.text(in: language), allowance: quota)
     }
     static let periods = [3, 5, 10, 15]
     static let key = "next.preferences.1"
@@ -277,16 +314,24 @@ struct Workload: Equatable {
         }
     }
 
-    var text: String {
-        if !sampled && lamp == .clear { return "读取中" }
-        if totalBlocked > 0 { return totalBlocked == 1 ? "等待工具" : "\(totalBlocked) 等待工具" }
-        if totalRunning > 0 { return totalRunning == 1 ? "执行中" : "\(totalRunning) 执行中" }
-        return "已就绪"
+    func text(in language: OrbitLanguage) -> String {
+        if !sampled && lamp == .clear { return language.text("Loading", "读取中") }
+        if totalBlocked > 0 {
+            return totalBlocked == 1 ? language.text("Waiting", "等待工具")
+                : language.text("\(totalBlocked) waiting", "\(totalBlocked) 等待工具")
+        }
+        if totalRunning > 0 {
+            return totalRunning == 1 ? language.text("Running", "执行中")
+                : language.text("\(totalRunning) running", "\(totalRunning) 执行中")
+        }
+        return language.text("Ready", "已就绪")
     }
 
-    var description: String {
-        if totalBlocked > 0 && totalRunning > 0 { return "\(totalBlocked) 等待工具 · \(totalRunning) 执行中" }
-        return text
+    func description(in language: OrbitLanguage) -> String {
+        if totalBlocked > 0 && totalRunning > 0 {
+            return language.text("\(totalBlocked) waiting · \(totalRunning) running", "\(totalBlocked) 等待工具 · \(totalRunning) 执行中")
+        }
+        return text(in: language)
     }
 }
 
@@ -310,6 +355,12 @@ struct Rollup {
     var grokNotice: String?
     var grokQuerying = false
 
+    func primaryBudget(_ name: String) -> Budget? {
+        let choices = (groups + otherBudgets).filter { $0.source == name }
+        if name == "Antigravity", let gemini = choices.first(where: { $0.tier == "Gemini" }) { return gemini }
+        return choices.first
+    }
+
     func rows(hiding hidden: Set<String> = []) -> [Budget] {
         // Distinct CLI pools have independent limits. Keep a single Gemini row when available.
         var order = ["Codex", "Antigravity"]
@@ -320,9 +371,7 @@ struct Rollup {
         for item in available where !order.contains(item.source) { order.append(item.source) }
         return order.compactMap { name in
             guard !hidden.contains(Agents.quotaKey(name)) else { return nil }
-            let choices = available.filter { $0.source == name }
-            let chosen = name == "Antigravity" ? choices.first { $0.tier == "Gemini" } : nil
-            let entry = chosen ?? choices.first ?? (name == "Codex" ? estimate : nil)
+            let entry = primaryBudget(name) ?? (name == "Codex" ? estimate : nil)
             let windows = (entry?.limits ?? []).sorted { $0.minutes < $1.minutes }
             let activity: Date?
             switch name {
@@ -367,7 +416,7 @@ extension Allowance {
 
 extension Budget {
     func menuLimits(_ style: QuotaStyle) -> [Allowance] {
-        guard style == .percent else { return Array(limits.prefix(2)) }
+        guard style == .percent || style == .forecast else { return Array(limits.prefix(2)) }
         // Single-line percentages use the five-hour pool even when the API
         // lists a shorter or longer window first.
         let primary = limits.first { $0.minutes == 300 } ?? limits.min { $0.minutes < $1.minutes }
@@ -376,14 +425,14 @@ extension Budget {
 
     var shortText: String? { shortText(resetTimesAt: nil) }
 
-    func shortText(resetTimesAt now: Date?, showSource: Bool = true) -> String? {
+    func shortText(resetTimesAt now: Date?, showSource: Bool = true, language: OrbitLanguage = .english) -> String? {
         guard !limits.isEmpty else { return nil }
         let values = limits.map { window in
             let label = now.map { window.menuResetText(at: $0) } ?? window.label
             return "\(label) \(window.percent)%"
         }.joined(separator: "  ")
         let reset = credits.map(String.init) ?? "—"
-        let marker = sessionStamp == nil ? "" : " 快照"
+        let marker = sessionStamp == nil ? "" : language.text(" snapshot", " 快照")
         let prefix = showSource ? "\(source)\(marker)  " : (sessionStamp == nil ? "" : "≈")
         return "\(prefix)\(values)  ↻ \(reset)"
     }

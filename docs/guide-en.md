@@ -2,24 +2,28 @@
 
 [Back to Orbit](../README_EN.md) · [简体中文](guide.md)
 
-[Install](#install-orbit) · [Menu bar](#menu-bar) · [Quotas](#reading-quotas) · [Balances](#provider-balances) · [Widgets](#desktop-widgets) · [Updates](#checking-for-updates) · [Data sources](#data-sources-and-limits) · [Privacy](#privacy-and-compatibility) · [Build and test](#building-and-testing)
+[Install](#install-orbit) · [Menu bar](#menu-bar) · [Quotas](#reading-quotas) · [Forecasts and activity](#forecasts-activity-and-alerts) · [Balances](#provider-balances) · [Widgets](#desktop-widgets) · [Updates](#checking-for-updates) · [Data sources](#data-sources-and-limits) · [Privacy](#privacy-and-compatibility) · [Build and test](#building-and-testing)
 
 ## Install Orbit
 
-Requires **macOS 14 or later** on a Mac with **Apple silicon**. The app uses Simplified Chinese, with English status labels in the menu bar.
+Requires **macOS 14 or later** on a Mac with **Apple silicon**. Orbit defaults to English.
 
 1. Download the file ending in `-arm64.dmg` and `SHA256SUMS.txt` from the [latest release](https://github.com/OrangeAmericano/orbit/releases/latest). Save both in the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there to verify the download.
-2. If upgrading, click **退出** (Quit) in the lower-right corner of the Orbit or Agent Pulse Next panel. Wait for the menu bar icon to disappear. Open the new DMG, drag **Orbit.app** to **Applications**, and choose **Replace** if prompted.
+2. If upgrading, click **Quit** (退出 in older versions) in the lower-right corner of the Orbit or Agent Pulse Next panel. Wait for the menu bar icon to disappear. Open the new DMG, drag **Orbit.app** to **Applications**, and choose **Replace** if prompted.
 3. Launch Orbit from Applications. Click the Orbit icon in the menu bar. For plan quotas, sign in to the relevant CLI on this Mac.
+
+**Change the language**
+
+Right-click the Orbit menu bar icon. In **Settings → General → Language** (设置 → 通用 → 语言), select **English** or **简体中文**. Orbit applies and saves your choice immediately. Desktop widgets switch languages on their next refresh.
 
 > The app is signed ad hoc, without a Developer ID signature or Apple notarization. macOS may block the first launch. Check the source and checksum, then see [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445).
 
-**Still seeing the old version?** The update button in v0.7.0 only opens the download page. Even after you replace the app, macOS may reuse the running copy. In Finder, select Orbit in Applications and press `⌘I` to check the version. If the file is current, quit Orbit and reopen that copy. If the file is older, repeat the replacement above. In the new app, check the version and build number under **设置 → 通用** (Settings → General).
+**Still seeing the old version?** The update button in v0.7.0 only opens the download page. Even after you replace the app, macOS may reuse the running copy. In Finder, select Orbit in Applications and press `⌘I` to check the version. If the file is current, quit Orbit and reopen that copy. If the file is older, repeat the replacement above. In the new app, check the version and build number under **Settings → General**.
 
 ## Using Orbit
 
 - **Click the menu bar icon** to see today’s token count and the last seven days of usage. Hover over the chart to read a daily total. The rightmost point is today.
-- **Click the status row** to open **Agent 活动** (Agent activity). Waiting sessions appear first. Click a token count for its exact value. Each row has a switch to show or hide that agent’s quota.
+- **Click the status row** to open **Agent Activity**. Waiting sessions appear first. Click a token count for its exact value. Each row has a switch to show or hide that agent’s quota.
 - **Right-click the menu bar icon** or click the gear in the main panel to open the settings window.
 
 <details>
@@ -44,10 +48,13 @@ Requires **macOS 14 or later** on a Mac with **Apple silicon**. The app uses Sim
 
 | Settings page | What you can change |
 | --- | --- |
-| 菜单栏 (Menu bar) | Combine the status icon, status text, provider logo, and quota with a live preview. |
-| 通用 (General) | Choose system, light, or dark appearance, toggle Low Power Mode, and check for updates. |
-| Agent 额度 (Agent quotas) | Choose which agents show quotas. |
-| 厂商余额 (Provider balances) | Add, edit, or remove independent balance accounts. |
+| Menu Bar | Combine the status icon, status text, provider logo, and quota with a live preview. |
+| General | Choose your language and appearance, toggle Low Power Mode, and check for updates. |
+| Agent Quotas | Choose which agents show quotas. |
+| Quota Forecast | Compare measured quota and projected depletion with the reset time. |
+| Activity Timeline | Review running, overlapping, and waiting agents today or over the last three hours. |
+| Quota Alerts | Configure low quota, early depletion, recovery and quiet hours. |
+| Balances | Add, edit, or remove independent balance accounts. |
 
 <p align="center">
   <picture>
@@ -58,9 +65,9 @@ Requires **macOS 14 or later** on a Mac with **Apple silicon**. The app uses Sim
 
 ### Menu bar
 
-New installations show one remaining percentage, preferring the five-hour window and otherwise using the shortest one. You can show up to two windows with their periods (such as `7d 75%`) or reset countdowns (such as `3d 75%`). Countdowns show hours below one day, minutes below one hour, and `—` for missing or expired times. The provider logo accompanies the quota. Providers rotate every 3, 5, 10, or 15 seconds.
+In **Settings → Menu Bar → Quota Format**, **Percent** is the default. It shows the remaining percentage for the five-hour window or the shortest available window. **Period** (such as `7d 75%`) and **Countdown** (such as `3d 75%`) show up to two windows. Countdowns show hours below one day, minutes below one hour, and `—` for missing or expired times. The provider logo accompanies the quota. Set **Rotation Interval** to 3, 5, 10, or 15 seconds.
 
-Choose from 11 status icons. The default is **卫星** (Satellite). Hover over any icon to preview Run, Wait, and Idle for two seconds each. Click to change the menu bar icon.
+Choose from 11 status icons. The default is **Satellite**. Hover over any icon to preview Run, Wait, and Idle for two seconds each. Click to change the menu bar icon.
 
 <p align="center">
   <img src="assets/satellite.gif" width="384" alt="Satellite shows a stationary blue ring for Load, a fast orbit for Run, a slower orbit for Wait, and a white checkmark on green for Idle">
@@ -77,11 +84,11 @@ When the status changes from Run or Wait to Idle, Orbit draws the checkmark once
 
 The satellite uses the blue ring from the Orbit app icon. The monochrome rocket points up and to the right as it spins around its nose-to-tail axis. One turn takes about 1 second in Run, 2.2 seconds in Wait, and 5.3 seconds in Idle. The nozzle shows three, two, and one exhaust lines respectively. Other options include traffic lights, a light bulb, a pinwheel, gears, a terminal, an equalizer, bouncing balls, and a pixel bunny.
 
-Choose **橘猫** (Orange tabby) under **设置 → 菜单栏 → 图标样式**. The pixel tabby bounds along in Run, sits and raises a paw under a question mark in Wait, and strolls with its tail up in Idle. With Reduce Motion on, each state keeps a distinct still pose.
+To use the orange tabby, select the cat under **Settings → Menu Bar → Icon Style**. The pixel tabby bounds along in Run, sits and raises a paw under a question mark in Wait, and strolls with its tail up in Idle. With Reduce Motion on, each state keeps a distinct still pose.
 
 If you used Ring (圆环), Orbit (轨道), or Pulse (脉冲) in v0.8.2, the upgrade selects Satellite and keeps your other display preferences. Icon animations now follow the macOS Reduce Motion setting. The separate animation switch has been removed.
 
-**设置 → 通用 → 低能耗模式** (Low Power Mode) is off by default. When enabled, all looping icons and hover previews play the full sequence at 80% speed. The satellite still draws its checkmark on completion. Both modes respect macOS Reduce Motion. Low Power Mode switches quotas at the usual interval without sliding and batches widget usage updates every 30 seconds. Orbit still requests an immediate refresh for status changes, new models and quota changes. Agent detection runs at the usual frequency.
+**Settings → General → Low Power Mode** is off by default. When enabled, all looping icons and hover previews play the full sequence at 80% speed. The satellite still draws its checkmark on completion. Both modes respect macOS Reduce Motion. Low Power Mode switches quotas at the usual interval without sliding and batches widget usage updates every 30 seconds. Orbit still requests an immediate refresh for status changes, new models and quota changes. Agent detection runs at the usual frequency.
 
 ### Reading quotas
 
@@ -89,17 +96,32 @@ If you used Ring (圆环), Orbit (轨道), or Pulse (脉冲) in v0.8.2, the upgr
   <img src="assets/quota-time.png" width="460" alt="Quota periods on the left. Reset times on the right show 45m for a single quota and 59m and 3d for two quotas.">
 </p>
 
-Turn off an agent’s quota in **Agent 活动** or **设置 → Agent 额度** to hide it in the menu bar, main panel, activity list, and desktop widgets. Status, token counts, and separate account balances remain visible. Orbit continues to query quotas in the background.
+Turn off an agent’s quota in **Agent Activity** or **Settings → Agent Quotas** to hide it in the menu bar, main panel, activity list, and desktop widgets. Status, token counts, and separate account balances remain visible. Orbit continues to query quotas in the background.
 
 If you hid the entire quota column in an earlier version, the upgrade turns off all individual quota switches. When the menu bar is set to show only quotas and none are available, Orbit shows the status text.
 
-Install and sign in to the relevant CLI on this Mac. Under **剩余额度**, each row shows a provider’s **remaining** quota, with five-hour and weekly limits side by side when available. Click a window for the exact reset time. **可重置** shows the number of manual resets left. A zero means you’ve used them all. A dash means the CLI didn’t report a value.
+Install and sign in to the relevant CLI on this Mac. Each provider row shows the **remaining** quota, with five-hour and weekly limits side by side when available. Click a window for the exact reset time. **Resets** shows the number of manual resets left. A zero means you’ve used them all. A dash means the CLI didn’t report a value.
 
 **Grok Build** and Cursor share one row and one quota switch. Orbit combines their activity and daily tokens and prefers the Cursor CLI account’s plan quota. If no quota is available and `grok` is installed, Orbit checks the Grok CLI instead. To use your Cursor account, run `cursor-agent login` in Terminal and click refresh in the main panel. A desktop sign-in alone is insufficient.
 
+### Forecasts, activity and alerts
+
+Right-click the menu bar icon and open the pages under **Usage** in Settings. The main panel also links to forecasts and alerts. Open **Agent Activity** for the timeline shortcut.
+
+**Quota Forecast** plots live readings for Codex, Antigravity and Grok Build. The dashed line projects recent consumption. A drop from 72% to 42% in an hour suggests about 84 minutes left at that rate. Check each window for separate limits. Under **Menu Bar → Quota Format**, select **Forecast** for a menu estimate such as `42% · ~1h24m`. Orbit prefers the five-hour window and shows only the percentage while collecting samples.
+
+- Windows up to one day use the last hour. Longer windows use up to 24 hours. Estimates need at least three readings and a drop of two percentage points over at least five or thirty minutes respectively. A refill, reset, source change or gap over ten minutes restarts sampling.
+- Usage can change. Session snapshots, stale readings and reset times alone cannot confirm recovery. Switching accounts with identical source, pool and reset details may mix readings.
+
+**Activity Timeline** records while Orbit runs. Hover or drag the slider to inspect a moment. Running time counts each instant once. Parallel time counts periods with at least two distinct agents running and is included in running time. Waiting can include tool execution and can overlap running. Sleep, quitting and sample gaps over twelve seconds leave unrecorded intervals.
+
+**Quota Alerts** are off by default. Enable a rule to request notification permission. Click **Preview Alert** to see a sample message locally. Low quota uses a selected threshold. Early depletion requires two consecutive projections. Recovery requires observing exhaustion followed by live confirmation that all relevant windows are usable. Alerts are deduplicated per type and cycle. Hiding an agent’s quota pauses its alerts. Local quiet hours can cross midnight. Orbit checks conditions again on the next live reading after quiet hours.
+
+Quota samples and alert preferences stay in local preferences. The timeline keeps a rolling 24 hours of timestamps and agent states at `~/Library/Application Support/Orbit/activity-v1.json`. It excludes commands and conversations. Neither history is included in the widget snapshot.
+
 ### Provider balances
 
-Open **设置 → 厂商余额**. The form opens automatically the first time. For subsequent accounts, click **添加厂商** (Add provider). Enter a display name and the full HTTPS balance endpoint, or click **填入 CodeAPI** to use the preset. Check the address, enter your API key, and click **验证并保存** (Verify and save).
+Open **Settings → Balances**. The form opens automatically the first time. For subsequent accounts, click **Add Provider**. Enter a display name and the full HTTPS balance endpoint, or click **Use CodeAPI** to fill in the preset URL. Check the address, enter your API key, and click **Verify and Save**.
 
 The main panel lists balances by account and refreshes them every five minutes or on demand. Balances are independent of agents. Existing CodeAPI accounts keep their saved Keychain credentials. To rename an account, leave the key field blank when editing.
 
@@ -143,7 +165,7 @@ If a widget stops updating after an upgrade, reopen Orbit. On launch, Orbit chec
 
 ## Checking for updates
 
-Orbit checks [GitHub Releases](https://github.com/OrangeAmericano/orbit/releases) at launch and every six hours. In **设置 → 通用**, turn off **自动检查更新** to disable scheduled checks, or click **检查更新** to check manually. Background checks only notify you. Click **更新并重启** to download and verify the package, replace the current app, and reopen Orbit. You can cancel the download or close the panel and let it continue. Release notes open separately.
+Orbit checks [GitHub Releases](https://github.com/OrangeAmericano/orbit/releases) at launch and every six hours. In **Settings → General**, you can disable automatic checks or check manually. Background checks only notify you. Click **Update and Restart** to download and verify the package, replace the current app, and reopen Orbit. You can cancel the download or close the panel and let it continue. Release notes open separately.
 
 Older versions need one manual upgrade to get this feature. Run Orbit from a writable Applications folder. If the Apple Silicon package or verification data is missing, Orbit offers a manual download. You can retry a failed update or download it manually. If the new app exits immediately, the helper tries to restore and reopen the previous version.
 
@@ -190,7 +212,7 @@ Orbit sends each key to the configured endpoint when verifying or refreshing a b
 
 Orbit stores display names and endpoints in local preferences and keeps each key in a separate login Keychain item on this Mac. A failed replacement leaves the previous key in place. Removing a provider deletes its Keychain item. Neither keys nor balances appear in display preferences or widget snapshots.
 
-Orbit writes the widget snapshot to `~/Library/Application Support/Agent Pulse Next/glance.json` with owner-only permissions (`0600`). It contains status text, visible quota windows, usage history, model totals, and timestamps. It excludes messages, tool arguments, session titles, and login credentials. The widget extension has read-only access to this directory.
+Orbit writes the widget snapshot to `~/Library/Application Support/Agent Pulse Next/glance.json` with owner-only permissions (`0600`). It contains your language preference, status text, visible quota windows, usage history, model totals, and timestamps. It excludes messages, tool arguments, session titles, and login credentials. The widget extension has read-only access to this directory.
 
 Orbit was previously called Agent Pulse Next. It keeps the original data directory and bundle identifiers so upgrades preserve menu bar placement, display preferences, and existing widgets.
 

@@ -17,7 +17,7 @@ struct Orbit {
                 print("Codex quota \(codex?.limits.isEmpty == false), credits \(codex?.credits != nil)")
                 print("Antigravity quota \(ag?.limits.isEmpty == false)")
                 if let row = console.rows.first(where: { $0.source == "Grok Build" }) {
-                    print("Grok Build quota \(!row.limits.isEmpty) \(console.data.grokNotice ?? "")")
+                    print("Grok Build quota \(!row.limits.isEmpty) \(console.grokMessage(in: .english) ?? "")")
                 }
                 print("Version check enabled \(console.options.automaticUpdates), local source \(VersionCheck.localBuild != nil)")
                 print("Snapshot headline \(!snapshot.headline.isEmpty), week \(snapshot.series.count == 7), today \(snapshot.series.last as? Int != nil)")

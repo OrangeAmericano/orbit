@@ -21,21 +21,23 @@ struct Panel: View {
                         : Color(red: 0.01, green: 0.55, blue: 0.42)
     }
     private var info: Rollup { monitor.data }
+    private var language: OrbitLanguage { monitor.options.language }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
                 if monitor.listingAgents {
-                    symbolButton("chevron.left", "返回") { monitor.listingAgents = false }
-                    Text("Agent 活动").font(.system(size: 16, weight: .semibold))
+                    symbolButton("chevron.left", language.text("Back", "返回")) { monitor.listingAgents = false }
+                    Text(language.text("Agent Activity", "Agent 活动")).font(.system(size: 16, weight: .semibold))
                     Spacer()
-                    symbolButton("gearshape", "Agent 额度设置") { openSettings(.agents) }
+                    symbolButton("chart.bar.xaxis", language.text("Activity Timeline", "活动时间轴")) { openSettings(.timeline) }
+                    symbolButton("gearshape", language.text("Agent Quotas", "Agent 额度设置")) { openSettings(.agents) }
                 } else {
                     Text("Orbit").font(.system(size: 16, weight: .semibold))
                     Spacer()
-                    symbolButton("arrow.clockwise", "刷新额度") { monitor.refresh() }
+                    symbolButton("arrow.clockwise", language.text("Refresh quotas", "刷新额度")) { monitor.refresh() }
                         .disabled(monitor.refreshing)
-                    symbolButton("gearshape", "打开设置") { openSettings(.menu) }
+                    symbolButton("gearshape", language.text("Open Settings", "打开设置")) { openSettings(.menu) }
                 }
             }.frame(height: 46)
             Divider().opacity(0.48)
@@ -49,24 +51,24 @@ struct Panel: View {
                 if monitor.versionCheck.stage != nil || monitor.versionCheck.available != nil {
                     UpdateControls(monitor: monitor)
                 } else if monitor.listingAgents {
-                    Text("\(Agents.keys.count) 个 Agent")
+                    Text(language.text("\(Agents.keys.count) agents", "\(Agents.keys.count) 个 Agent"))
                 } else if monitor.writeFailed {
-                    Text("无法更新小组件").foregroundStyle(.orange)
+                    Text(language.text("Widget update failed", "无法更新小组件")).foregroundStyle(.orange)
                 } else if monitor.refreshing {
                     ProgressView().controlSize(.mini)
-                    Text("正在更新额度…")
+                    Text(language.text("Refreshing quotas…", "正在更新额度…"))
                 } else if let timestamp = info.lastAttempt {
                     Image(systemName: info.issues.isEmpty ? "clock" : "exclamationmark.circle")
-                    Text(info.issues.isEmpty ? "更新于" : "最近尝试")
+                    Text(info.issues.isEmpty ? language.text("Updated", "更新于") : language.text("Last attempt", "最近尝试"))
                     Text(timestamp, format: .dateTime.hour().minute().second()).monospacedDigit()
                 } else {
-                    Text("等待更新")
+                    Text(language.text("Waiting for an update", "等待更新"))
                 }
                 Spacer()
-                Button("退出") { NSApp.terminate(nil) }
+                Button(language.text("Quit", "退出")) { NSApp.terminate(nil) }
                     .buttonStyle(.plain)
                     .disabled(monitor.versionCheck.stage != nil && !monitor.versionCheck.canCancel)
-                    .accessibilityHint("退出 Orbit")
+                    .accessibilityHint(language.text("Quit Orbit", "退出 Orbit"))
             }
             .font(.system(size: 11.5)).foregroundStyle(.secondary)
             .frame(height: 35)
@@ -76,6 +78,8 @@ struct Panel: View {
         .background(scheme == .dark ? Color(red: 0.113, green: 0.126, blue: 0.147)
                                     : Color(red: 0.985, green: 0.987, blue: 0.99))
         .environment(\.colorScheme, scheme)
+        .environment(\.orbitLanguage, language)
+        .environment(\.locale, language.locale)
         .preferredColorScheme(overrideScheme)
         .font(.system(size: 13))
         .lineLimit(1)
@@ -88,6 +92,16 @@ struct Panel: View {
                 .frame(width: 24, height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(title)
+    }
+
+    private var historyHint: String {
+        guard !info.sources.isEmpty else {
+            return language.text("All recorded models by local date", "按本地日期统计全部已记录的模型")
+        }
+        let sources = info.sources.map(Agents.name).joined(separator: language.text(", ", "、"))
+        let suffix = info.grokSnapshotModels == nil ? "" : language.text(
+            ". Includes estimates from Grok Build context.", "。含 Grok Build 上下文估算。")
+        return language.text("Today's sources · ", "今日来源 · ") + sources + suffix
     }
 
     private var mainBody: some View {
@@ -108,29 +122,33 @@ struct Panel: View {
                 .frame(height: 42).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("查看全部 Agent")
-            .accessibilityValue(info.work.description)
+            .accessibilityLabel(language.text("View all agents", "查看全部 Agent"))
+            .accessibilityValue(info.work.description(in: language))
             TokenHistory(values: info.samples(at: now), time: now, tint: .blue, estimated: info.grokSnapshotModels != nil)
-                .accessibilityHint(info.sources.isEmpty ? "按本地日期统计全部已记录的模型" : "今日来源 · " + info.sources.map(Agents.name).joined(separator: "、")
-                      + (info.grokSnapshotModels == nil ? "" : "。含 Grok Build 上下文估算。"))
+                .accessibilityHint(historyHint)
                 .padding(.horizontal, 13).padding(.vertical, 12)
                 .background(jade.opacity(scheme == .dark ? 0.075 : 0.055),
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             if !monitor.rows.isEmpty {
                 HStack {
-                    Text("剩余额度").fontWeight(.semibold)
+                    Text(language.text("Remaining quota", "剩余额度")).fontWeight(.semibold)
                     Spacer()
-                    Text("可重置").accessibilityHint("剩余手动重置次数，— 表示未提供")
+                    Button(language.text("Forecast", "额度续航")) { openSettings(.forecast) }.buttonStyle(.plain)
+                    Button(language.text("Alerts", "提醒")) { openSettings(.reminders) }.buttonStyle(.plain)
+                    Spacer()
+                    Text(language.text("Resets", "可重置"))
+                        .accessibilityHint(language.text("Manual resets left. A dash means the count is unavailable.",
+                                                         "剩余手动重置次数，— 表示未提供"))
                 }.font(.system(size: 12)).foregroundStyle(.secondary)
                     .padding(.top, 14).padding(.bottom, 3)
                 ForEach(monitor.rows, id: \.source) { row in limits(row) }
             }
             if !monitor.balanceProviders.isEmpty {
                 HStack {
-                    Text("厂商余额").fontWeight(.semibold)
+                    Text(language.text("Balances", "厂商余额")).fontWeight(.semibold)
                     Spacer()
-                    Button("管理") { openSettings(.balances) }.buttonStyle(.plain)
+                    Button(language.text("Manage", "管理")) { openSettings(.balances) }.buttonStyle(.plain)
                 }.font(.system(size: 12)).foregroundStyle(.secondary)
                     .padding(.top, 13).padding(.bottom, 3)
                 if monitor.balanceProviders.count > 2 {
@@ -151,7 +169,7 @@ struct Panel: View {
                         Image(systemName: "wallet.bifold").frame(width: 18)
                         Text(provider.name).fontWeight(.medium).truncationMode(.middle)
                         Spacer(minLength: 6)
-                        Text(state.display).monospacedDigit().fontWeight(.semibold)
+                        Text(state.display(in: language)).monospacedDigit().fontWeight(.semibold)
                             .foregroundStyle(state.error == nil ? Color.primary : Color.orange)
                             .layoutPriority(1)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
@@ -168,10 +186,11 @@ struct Panel: View {
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("Agent").frame(maxWidth: .infinity, alignment: .leading)
-                Text("状态").frame(width: 44, alignment: .leading)
-                Text("今日 Token").frame(width: 68, alignment: .trailing)
-                Text("剩余额度").frame(width: 65, alignment: .trailing)
-                Text("显示").frame(width: 31)
+                Text(language.text("Status", "状态")).frame(width: 44, alignment: .leading)
+                Text(language.text("Tokens today", "今日 Token")).minimumScaleFactor(0.9)
+                    .frame(width: 68, alignment: .trailing)
+                Text(language.text("Quota left", "剩余额度")).frame(width: 65, alignment: .trailing)
+                Text(language.text("Show", "显示")).frame(width: 31)
             }
             .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             .frame(height: 29)
@@ -197,10 +216,14 @@ struct Panel: View {
                             .foregroundStyle(wait || run ? Color.primary : Color.secondary)
                     }
                     .frame(width: 44, alignment: .leading)
-                    Text(info.perClient[key].map { (estimated ? "≈" : "") + $0.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US"))) } ?? "—")
+                    Text(info.perClient[key].map { count in
+                        let short = count.formatted(.number.notation(.compactName).precision(.fractionLength(0...1))
+                            .locale(language.locale))
+                        return (estimated ? "≈" : "") + short
+                    } ?? "—")
                         .frame(width: 68, alignment: .trailing)
                         .foregroundStyle(info.perClient[key] == nil ? Color.secondary : Color.primary)
-                        .detailOnClick(info.perClient[key].map { $0.formatted() + (estimated ? " Token，按最近会话上下文估算，无法还原逐轮用量。" : " Token") } ?? "今天没有可用的 Token 记录")
+                        .detailOnClick(tokenDetail(info.perClient[key], estimated: estimated))
                     Group {
                         if monitor.options.showsQuota(for: key) {
                             agentAllowance(key, quota)
@@ -212,10 +235,25 @@ struct Panel: View {
                 }
                 .frame(height: 31)
                 .font(.system(size: 11.5)).monospacedDigit()
-                .accessibilityHint(signal?.latest.map { "最近活动  " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "尚未观测到会话")
+                .accessibilityHint(signal?.latest.map { language.text("Last active ", "最近活动  ") + stamp($0) }
+                                   ?? language.text("No sessions detected", "尚未观测到会话"))
             }
         }
         .padding(.bottom, 8)
+    }
+
+    private func tokenDetail(_ count: Int?, estimated: Bool) -> String {
+        guard let count else { return language.text("No token data today", "今天没有可用的 Token 记录") }
+        let amount = count.formatted(.number.locale(language.locale))
+        let label = language.text(count == 1 ? " token" : " tokens", " Token")
+        guard estimated else { return amount + label }
+        return amount + label + language.text(
+            ", estimated from recent session context. Usage per turn is unavailable.",
+            "，按最近会话上下文估算，无法还原逐轮用量。")
+    }
+
+    private func stamp(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(language.locale))
     }
 
     @ViewBuilder private func agentAllowance(_ key: String, _ quota: Budget?) -> some View {
@@ -226,12 +264,13 @@ struct Panel: View {
                 }
             }
         } else if key == "grok", quota != nil {
-            let label: String = if info.grokQuerying { "读取中…" }
-                else if info.grokNotice == CursorUsage.Issue.login.rawValue { "请登录 CLI" }
-                else if info.grokNotice == GrokAllowance.Issue.subscription.rawValue { "需 SuperGrok" }
-                else { "暂无额度" }
-            Text(label).font(.system(size: 10)).foregroundStyle(.secondary).minimumScaleFactor(0.85)
-                .accessibilityHint(info.grokNotice ?? "正在查询 Grok Build 套餐额度")
+            let label: String = if info.grokQuerying { language.text("Loading…", "读取中…") }
+                else if info.grokNotice == CursorUsage.Issue.login.rawValue { language.text("Sign in to CLI", "请登录 CLI") }
+                else if info.grokNotice == GrokAllowance.Issue.subscription.rawValue { language.text("SuperGrok only", "需 SuperGrok") }
+                else { language.text("No data", "暂无额度") }
+            Text(label).font(.system(size: 10)).foregroundStyle(.secondary).minimumScaleFactor(0.8)
+                .accessibilityHint(monitor.grokMessage(in: language)
+                    ?? language.text("Checking Grok Build plan quota", "正在查询 Grok Build 套餐额度"))
         } else {
             Text("—").foregroundStyle(.secondary)
         }
@@ -246,20 +285,20 @@ struct Panel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.source).font(.system(size: 13, weight: .semibold))
                     if let captured = row.sessionStamp {
-                        Text("快照 " + captured.formatted(.dateTime.hour().minute()))
+                        Text(language.text("As of ", "快照 ") + captured.formatted(.dateTime.hour().minute().locale(language.locale)))
                             .font(.system(size: 10.5)).foregroundStyle(.secondary)
-                            .accessibilityHint("实时额度尚未返回，显示最近的会话额度快照")
-
+                            .accessibilityHint(language.text("Live quota unavailable. Showing the latest session snapshot.",
+                                                             "实时额度尚未返回，显示最近的会话额度快照"))
                     }
                 }
             }
             .frame(width: 115, alignment: .leading)
             if row.limits.isEmpty {
                 let note = switch row.source {
-                case "Grok Build": info.grokQuerying ? "读取中…" : info.grokNotice
-                default: monitor.diagnostics[row.source]
+                case "Grok Build": info.grokQuerying ? language.text("Loading…", "读取中…") : monitor.grokMessage(in: language)
+                default: monitor.diagnostic(for: row.source, in: language)
                 }
-                Text(note ?? (monitor.refreshing ? "读取中…" : "暂无额度"))
+                Text(note ?? (monitor.refreshing ? language.text("Loading…", "读取中…") : language.text("No quota data", "暂无额度")))
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .detailOnClick(note ?? "")
@@ -284,16 +323,20 @@ struct Panel: View {
                                     .font(.system(size: 10)).foregroundStyle(.secondary)
                             }
                         }
-                        .detailOnClick(item.renews.map { $0.formatted(date: .abbreviated, time: .shortened) + " 重置" }
-                              ?? "重置时间未知")
+                        .detailOnClick(item.renews.map { date in
+                            let time = stamp(date)
+                            return language.text("Resets \(time)", "\(time) 重置")
+                        } ?? language.text("Reset time unknown", "重置时间未知"))
                     }
                 }
                 .frame(maxWidth: .infinity)
             }
-            Text(row.credits.map { "\($0) 次" } ?? "—")
+            Text(row.credits.map { language.text("\($0)", "\($0) 次") } ?? "—")
                 .fontWeight(.medium)
                 .frame(width: 43, alignment: .trailing)
-                .accessibilityHint(row.credits == nil ? "该 CLI 未提供可重置次数" : "剩余可重置次数")
+                .accessibilityHint(row.credits == nil
+                    ? language.text("Reset count unavailable from the CLI", "该 CLI 未提供可重置次数")
+                    : language.text("Resets left", "剩余可重置次数"))
         }
         .monospacedDigit().minimumScaleFactor(0.83)
         .frame(height: 59)
@@ -302,15 +345,18 @@ struct Panel: View {
 
     private func untilRenewal(_ date: Date) -> String {
         let m = Int(ceil(date.timeIntervalSince(now) / 60))
-        if m <= 0 { return "等待刷新" }
-        if m >= 1440 { return "\(m / 1440)d \((m / 60) % 24)h 后重置" }
-        return m < 60 ? "\(m)m 后重置" : "\(m / 60)h \(m % 60)m 后重置"
+        if m <= 0 { return language.text("Awaiting data", "等待刷新") }
+        let duration: String
+        if m >= 1440 { duration = "\(m / 1440)d \((m / 60) % 24)h" }
+        else { duration = m < 60 ? "\(m)m" : "\(m / 60)h \(m % 60)m" }
+        return language.text("Resets in \(duration)", "\(duration) 后重置")
     }
 
 }
 
 struct UpdateControls: View {
     @ObservedObject var monitor: Console
+    @Environment(\.orbitLanguage) private var language
     private var jade: Color { .primary }
 
     var body: some View {
@@ -320,14 +366,16 @@ struct UpdateControls: View {
             } else {
                 updateLink
             }
-        }
+        }.minimumScaleFactor(0.85)
     }
 
     @ViewBuilder private var updateLink: some View {
         let check = monitor.versionCheck
         if let release = check.available {
-            if let error = check.updateError {
-                Label("更新失败", systemImage: "info.circle").foregroundStyle(.orange).detailOnClick(error)
+            let error = check.updateError(in: language)
+            if let error {
+                Label(language.text("Update failed", "更新失败"), systemImage: "info.circle")
+                    .foregroundStyle(.orange).detailOnClick(error)
             }
             Button {
                 if release.url.isFileURL { NSWorkspace.shared.activateFileViewerSelecting([release.url]) }
@@ -337,20 +385,20 @@ struct UpdateControls: View {
                 HStack(spacing: 4) {
                     if release.url.isFileURL { Image(systemName: "folder") }
                     else { Image(systemName: check.hasInstaller ? "arrow.down.circle.fill" : "arrow.up.right.square") }
-                    Text(check.actionTitle)
+                    Text(check.actionTitle(in: language))
                 }
             }
             .buttonStyle(.plain).fontWeight(.medium).foregroundStyle(jade)
             .disabled(check.checking)
-            .accessibilityHint(check.details)
+            .accessibilityHint(check.details(in: language))
             if check.hasInstaller {
-                if check.updateError == nil {
+                if error == nil {
                     Button { NSWorkspace.shared.open(release.url) } label: {
                         Image(systemName: "doc.text").frame(width: 24, height: 24)
-                    }.buttonStyle(.plain).accessibilityLabel("查看 GitHub 发布说明")
+                    }.buttonStyle(.plain).accessibilityLabel(language.text("View release notes on GitHub", "查看 GitHub 发布说明"))
                 } else {
-                    Button("手动下载 ↗") { NSWorkspace.shared.open(release.url) }
-                        .buttonStyle(.plain).accessibilityHint("打开 GitHub 发布页")
+                    Button(language.text("Download ↗", "手动下载 ↗")) { NSWorkspace.shared.open(release.url) }
+                        .buttonStyle(.plain).accessibilityHint(language.text("Open release on GitHub", "打开 GitHub 发布页"))
                 }
             }
         }
@@ -359,15 +407,16 @@ struct UpdateControls: View {
     @ViewBuilder private func updateProgress(_ stage: OrbitUpdate.Stage) -> some View {
         switch stage {
         case .downloading(let percent):
-            Text("正在下载 \(monitor.versionCheck.available?.version ?? "")")
+            Text(language.text("Downloading ", "正在下载 ") + (monitor.versionCheck.available?.version ?? ""))
             ProgressView(value: Double(percent), total: 100)
                 .progressViewStyle(.linear).tint(jade).frame(width: 80)
             Text("\(percent)%").monospacedDigit().frame(width: 34, alignment: .trailing)
-            Button("取消") { monitor.cancelUpdate() }
-                .buttonStyle(.plain).foregroundStyle(jade).accessibilityHint("取消下载")
+            Button(language.text("Cancel", "取消")) { monitor.cancelUpdate() }
+                .buttonStyle(.plain).foregroundStyle(jade).accessibilityHint(language.text("Cancel download", "取消下载"))
         case .preparing, .restarting:
             ProgressView().controlSize(.mini)
-            Text(stage == .preparing ? "正在准备安装…" : "正在重启 Orbit…")
+            Text(stage == .preparing ? language.text("Preparing to install…", "正在准备安装…")
+                                     : language.text("Restarting Orbit…", "正在重启 Orbit…"))
         }
     }
 }
@@ -402,6 +451,7 @@ private struct TokenHistory: View {
     let time: Date
     let tint: Color
     let estimated: Bool
+    @Environment(\.orbitLanguage) private var language
     @State private var cursor: Int?
 
     var body: some View {
@@ -410,14 +460,15 @@ private struct TokenHistory: View {
         return VStack(spacing: 7) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(index == 6 ? "今日 Token" : "\(label(index))  Token")
+                    Text(index == 6 ? language.text("Tokens today", "今日 Token")
+                                    : language.text("Tokens on \(label(index))", "\(label(index))  Token"))
                         .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
-                    Text(count.map { (index == 6 && estimated ? "≈" : "") + $0.formatted() } ?? "—")
+                    Text(count.map { (index == 6 && estimated ? "≈" : "") + $0.formatted(.number.locale(language.locale)) } ?? "—")
                         .font(.system(size: 26, weight: .bold, design: .default))
                         .monospacedDigit().minimumScaleFactor(0.7)
                 }
                 Spacer()
-                Text("全部模型 · 近 7 天").font(.caption).foregroundStyle(.secondary)
+                Text(language.text("All models · Last 7 days", "全部模型 · 近 7 天")).font(.caption).foregroundStyle(.secondary)
             }
             GeometryReader { proxy in
                 let width = proxy.size.width
@@ -448,7 +499,7 @@ private struct TokenHistory: View {
                 }
                 .overlay {
                     if values.allSatisfy({ $0 == nil }) {
-                        Text("暂无用量记录").foregroundStyle(.secondary).font(.caption)
+                        Text(language.text("No usage recorded", "暂无用量记录")).foregroundStyle(.secondary).font(.caption)
                     }
                 }
                 .contentShape(Rectangle())
@@ -462,7 +513,7 @@ private struct TokenHistory: View {
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     if i > 0 { Spacer(minLength: 0) }
-                    Text(i == 6 ? "今天" : label(i))
+                    Text(i == 6 ? language.text("Today", "今天") : label(i))
                         .frame(width: 32)
                         .foregroundStyle(i == index ? Color.primary : .secondary)
                 }

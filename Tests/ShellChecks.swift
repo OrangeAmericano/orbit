@@ -4,6 +4,67 @@ import os
 
 @main
 struct ShellChecks {
+    @MainActor private static func checkInsights(at now: Date) -> Console {
+        let suite = "Orbit.Reminders.\(UUID().uuidString)"
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let settings = Console(preferences: prefs)
+        precondition(!settings.rule(for: "Codex").low && !settings.rule(for: "Codex").recovery)
+        settings.setRule(QuotaRule(low: true, threshold: 15, risk: true), for: "Codex")
+        settings.reminderOptions.quiet = true
+        let rules = ReminderPreferences.load(prefs)
+        precondition(rules == settings.reminderOptions)
+        let midnight = Calendar.current.startOfDay(for: now)
+        let at = { (hour: Int) in Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: midnight)! }
+        precondition(rules.isQuiet(at: at(23)) && rules.isQuiet(at: midnight) && !rules.isQuiet(at: at(8)))
+        settings.reminderOptions.start = 9 * 60
+        settings.reminderOptions.end = 11 * 60
+        precondition(settings.reminderOptions.isQuiet(at: at(9)) && !settings.reminderOptions.isQuiet(at: at(11)))
+        settings.reminderOptions.end = 9 * 60
+        precondition(!settings.reminderOptions.isQuiet(at: at(9)))
+
+        func codex(_ minute: Int) -> Budget {
+            let percent = minute < 120 ? 100 - (minute / 15) * 4 : 72 - (minute - 120) / 2
+            let limits = [Allowance(minutes: 300, percent: percent, renews: now.addingTimeInterval(7200)),
+                          Allowance(minutes: 10080, percent: 75 - minute / 30, renews: now.addingTimeInterval(172800))]
+            return Budget(source: "Codex", tier: nil, limits: limits, credits: nil, activity: now)
+        }
+        let budget = codex(180)
+        let model = Console(preferences: nil, initial: Rollup(groups: [budget], work: Workload(running: 1, sampled: true)))
+        model.options.quotaStyle = .forecast
+        model.reminderOptions = rules
+        for minute in 0...180 {
+            model.recordQuota(codex(minute), source: "Codex", origin: "codex",
+                              now: now.addingTimeInterval(Double(minute - 180) * 60))
+        }
+        precondition(model.menuEstimate(for: model.rows[0], now: now) == "~1h24m")
+        model.options.language = .chinese
+        let estimate = model.menuEstimate(for: model.rows[0], now: now)
+        precondition(estimate == "约1h24m")
+        let content = CompactItem.Content(options: model.options, work: model.data.work, budget: model.rows[0],
+                                          now: now, estimate: estimate)
+        precondition(content.rows.count == 1 && content.rows.first?.value == "42% · 约1h24m")
+        precondition(model.options.menuCaption(work: model.data.work, budget: budget,
+                                              now: now, estimate: estimate).hasSuffix("42% · 约1h24m"))
+        precondition(model.menuEstimate(for: budget, now: now.addingTimeInterval(7200)) == nil)
+        model.options.setQuota(false, for: "codex")
+        precondition(!model.insightBudgets.contains { $0.source == "Codex" })
+        model.options.setQuota(true, for: "codex")
+
+        for second in stride(from: 0, through: 21600, by: 6) {
+            let minute = second / 60
+            if (180..<201).contains(minute) { continue }
+            let signals = ["codex": AgentSignal(active: minute % 54 < 38 ? 1 : 0, pending: minute % 54 >= 50 ? 1 : 0),
+                           "claude": AgentSignal(active: (14..<40).contains(minute % 63) ? 1 : 0, pending: minute % 63 >= 58 ? 1 : 0),
+                           "antigravity": AgentSignal(active: (24..<43).contains(minute % 83) ? 1 : 0),
+                           "opencode": AgentSignal(active: (60..<85).contains(minute % 95) ? 1 : 0)]
+            model.timeline.record(signals, at: now.addingTimeInterval(Double(second - 21600)))
+        }
+        let snapshot = model.timeline.snapshot(from: now.addingTimeInterval(-21600), to: now)
+        precondition(snapshot.gaps.count == 1 && snapshot.parallelSeconds > 0 && snapshot.waitingSeconds > 0)
+        return model
+    }
+
     @MainActor private static func checkAgentQuotas() throws {
         let now = Date()
         let limit = Allowance(minutes: 300, percent: 67, renews: nil)
@@ -23,7 +84,7 @@ struct ShellChecks {
         model.options.setQuota(false, for: "codex")
         model.options.setQuota(false, for: "antigravity")
         let bytes = try JSONEncoder().encode(model.report(now: now))
-        precondition(model.rows.isEmpty && model.captions == [work.text])
+        precondition(model.rows.isEmpty && model.captions == [work.text(in: .english)])
         let empty = try JSONDecoder().decode(DeskReport.self, from: bytes)
         precondition(empty.budgets.isEmpty && empty.headline == report.headline)
         model.options.setQuota(true, for: "codex")
@@ -33,26 +94,26 @@ struct ShellChecks {
     private static func checkUpdates(at clock: Date, local: URL) {
         var check = VersionCheck()
         check.apply(.init(available: nil, localChecked: true, remote: .unpublished), at: clock)
-        precondition(check.summary.contains("暂无公开版本"))
+        precondition(check.summary(in: .chinese).contains("暂无公开版本"))
         let build = ReleaseProbe.Release(version: "1.0.0", build: 12, url: local)
         check.apply(.init(available: build, localChecked: true, remote: .unavailable), at: clock)
-        precondition(check.actionTitle.contains("1.0.0 (12)") && !check.beginInstall(build))
+        precondition(check.actionTitle(in: .chinese).contains("1.0.0 (12)") && !check.beginInstall(build))
 
         let next = "\(ReleaseProbe.Version(VersionCheck.installed)!.major + 1).0.0"
         let page = URL(string: "https://github.com/OrangeAmericano/orbit/releases/tag/v\(next)")!
         let manual = ReleaseProbe.Release(version: next, build: nil, url: page)
         check.apply(.init(available: manual, localChecked: false, remote: .checked), at: clock)
-        precondition(check.actionTitle.contains("手动更新") && !check.beginInstall(manual))
+        precondition(check.actionTitle(in: .chinese).contains("手动更新") && !check.beginInstall(manual))
         let url = URL(string: ReleaseProbe.Repository.renamed.downloadURL(version: next))!
         let invalid = ReleaseProbe.Release(version: next, build: nil, url: page,
                                            asset: .init(url: url, size: 4096, sha256: ""))
         check.apply(.init(available: invalid, localChecked: false, remote: .checked), at: clock)
-        precondition(check.actionTitle.contains("手动更新") && !check.beginInstall(invalid))
+        precondition(check.actionTitle(in: .chinese).contains("手动更新") && !check.beginInstall(invalid))
         let update = ReleaseProbe.Release(version: next, build: nil, url: page,
                                           asset: .init(url: url, size: 4096, sha256: String(repeating: "a", count: 64)))
         let result = ReleaseProbe.Outcome(available: update, localChecked: false, remote: .checked)
         check.apply(result, at: clock)
-        precondition(check.stage == nil && check.actionTitle == "更新并重启 \(next)")
+        precondition(check.stage == nil && check.actionTitle(in: .chinese) == "更新并重启 \(next)")
         check.checking = true
         precondition(!check.beginInstall(update))
         check.apply(result, at: clock)
@@ -62,13 +123,13 @@ struct ShellChecks {
         check.apply(.init(available: nil, localChecked: false, remote: .unavailable), at: clock)
         precondition(check.available == update && check.stage == .downloading(42))
         check.endInstall(error: nil)
-        precondition(check.updateError == nil && check.stage == nil && check.beginInstall(update))
+        precondition(check.updateError(in: .chinese) == nil && check.stage == nil && check.beginInstall(update))
         check.advance(to: .preparing)
         check.advance(to: .downloading(100))
         precondition(check.stage == .preparing && !check.canCancel)
-        check.endInstall(error: "安装包校验失败")
-        precondition(check.actionTitle.contains("重试") && check.details.contains("安装包校验失败"))
-        precondition(check.beginInstall(update) && check.updateError == nil)
+        check.endInstall(error: OrbitUpdate.Failure.invalid)
+        precondition(check.actionTitle(in: .chinese).contains("重试") && check.details(in: .chinese).contains("安装包校验失败"))
+        precondition(check.beginInstall(update) && check.updateError(in: .chinese) == nil)
         check.advance(to: .preparing)
         check.advance(to: .restarting)
         check.advance(to: .downloading(100))
@@ -113,8 +174,8 @@ struct ShellChecks {
         model.updateBalance(.connect, for: custom, key: " orbit-fixture ", now: clock)
         model.updateBalance(.disconnect, for: custom)
         for task in model.balanceTasks.values { await task.value }
-        precondition(model.balance(for: original).display == "$80.00")
-        precondition(model.balance(for: custom).display == CodeAPIBalance.text(Decimal(12345) / 100, currency: "CNY"))
+        precondition(model.balance(for: original).display(in: .chinese) == "$80.00")
+        precondition(model.balance(for: custom).display(in: .chinese) == CodeAPIBalance.text(Decimal(12345) / 100, currency: "CNY"))
         precondition(Options.load(prefs).balanceProviders == [original, custom])
         let snapshot = try JSONEncoder().encode(model.report(now: clock))
         for bytes in [snapshot, prefs.data(forKey: Options.key)!] {
@@ -181,7 +242,7 @@ struct ShellChecks {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let file = root.appending(path: "glance.json")
         defer { try? FileManager.default.removeItem(at: root) }
-        precondition(data.work.lamp == .pending && data.work.description.contains("2 执行中"))
+        precondition(data.work.lamp == .pending && data.work.description(in: .chinese).contains("2 执行中"))
         precondition(Workload(running: 1, sampled: true).lamp == .working)
         precondition(Workload(sampled: true).lamp == .clear)
         var joined = Workload(sampled: true)
@@ -196,9 +257,9 @@ struct ShellChecks {
         precondition(agyFirst.recent().first?.source == "Antigravity")
         precondition(weeklyOnly.shortText?.hasSuffix("↻ 0") == true && other.shortText?.hasSuffix("↻ —") == true)
         precondition(preview.rows.count == 2 && preview.rows[0].limits.first?.minutes == 300)
-        precondition(preview.captions.contains { $0.contains("等待工具") && $0.contains("Antigravity") })
+        precondition(preview.captions.contains { $0.contains("Waiting") && $0.contains("Antigravity") })
         preview.options.mode = .activity
-        precondition(preview.captions == ["等待工具"])
+        precondition(preview.captions == ["Waiting"])
         preview.options.mode = .carousel
         precondition(preview.captions.contains { $0.hasPrefix("Antigravity") })
         precondition(preview.captions.first == "Codex  68%")
@@ -301,6 +362,22 @@ struct ShellChecks {
         let olderOptions = try JSONDecoder().decode(Options.self, from: Data(#"{"face":"红绿灯","mode":"额度轮播","tone":"浅色","seconds":5}"#.utf8))
         precondition(olderOptions.face == .lights && olderOptions.mode == .carousel)
         precondition(!olderOptions.lowPower)
+        precondition(defaults.language == .english && olderOptions.language == .english)
+        var translated = olderOptions
+        translated.language = .chinese
+        translated.save(to: prefs)
+        precondition(Options.load(prefs) == translated && Options.load(prefs).language == .chinese)
+        translated.language = .english
+        translated.save(to: prefs)
+        precondition(Options.load(prefs) == olderOptions)
+        precondition(Set(SettingsPage.allCases.map { $0.title(in: .english) }) == [
+            "Menu Bar", "General", "Agent Quotas", "Quota Forecast", "Activity Timeline", "Quota Alerts", "Balances"
+        ])
+        preview.options.language = .chinese
+        precondition(preview.report(now: clock).language == .chinese)
+        precondition(preview.captions.contains { $0.contains("等待工具") })
+        preview.options.language = .english
+        precondition(preview.report(now: clock).language == .english)
         var saving = olderOptions
         saving.lowPower = true
         saving.save(to: prefs)
@@ -360,14 +437,19 @@ struct ShellChecks {
         }
         let target = URL(fileURLWithPath: "out", isDirectory: true)
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let insightDate = Calendar.current.date(bySettingHour: 15, minute: 0, second: 0, of: clock)!
+        let insights = checkInsights(at: insightDate)
         let pages: [String: SettingsPage] = [
+            "Forecast": .forecast, "Timeline": .timeline, "Reminders": .reminders, "ForecastMenu": .menu,
             "Settings": .menu, "BadgeOnly": .menu, "Quotas": .agents, "Balances": .balances,
             "Connected": .balances, "General": .general
         ]
         let vendor = Options.BalanceProvider(name: "CodeAPI", endpoint: "https://example.org/v1/usage")
         let vendor2 = Options.BalanceProvider(name: "开发账户", endpoint: "https://pay.example.org/balance")
-        for dark in [false, true] {
-            for page in ["Menu", "Settings", "BadgeOnly", "Agents", "AgentsHidden", "Quotas", "Balances", "Connected", "General", "Account"] {
+        for (language, dark) in OrbitLanguage.allCases.flatMap({ [($0, false), ($0, true)] }) {
+            preview.options.language = language
+            insights.options.language = language
+            for page in ["Forecast", "Timeline", "Reminders", "ForecastMenu", "Menu", "Settings", "BadgeOnly", "Agents", "AgentsHidden", "Quotas", "Balances", "Connected", "General", "Account"] {
                 let connected = ["Connected", "Account"].contains(page)
                 preview.listingAgents = page.hasPrefix("Agents")
                 preview.options.face = page == "BadgeOnly" || (page == "Settings" && dark) ? .kitten : .satellite
@@ -380,13 +462,16 @@ struct ShellChecks {
                 ] : [:]
                 preview.options.tone = dark ? .night : .day
                 preview.options.quotaStyle = dark ? (page == "Settings" ? .period : .countdown) : .percent
-                let name = page + (dark ? "-Dark" : "-Light") + ".png"
+                let name = page + (language == .english ? "-EN" : "") + (dark ? "-Dark" : "-Light") + ".png"
                 let surface: NSView
                 let window: NSWindow
                 if let section = pages[page] {
-                    preview.settingsPage = section
+                    let isInsight = ["Forecast", "Timeline", "Reminders", "ForecastMenu"].contains(page)
+                    let model = isInsight ? insights : preview
+                    model.settingsPage = section
+                    model.options.tone = dark ? .night : .day
                     // Exercise the same unified toolbar and full-size hosting view as the app.
-                    window = SettingsWindow(rootView: OrbitSettings(monitor: preview, previewDate: clock))
+                    window = SettingsWindow(rootView: OrbitSettings(monitor: model, previewDate: isInsight ? insightDate : clock))
                     let content = window.contentView!
                     precondition(content.fittingSize == OrbitSettings.size, "\(page) \(content.fittingSize)")
                     precondition(content.bounds.size == OrbitSettings.size)
@@ -394,7 +479,6 @@ struct ShellChecks {
                     surface = content.superview!
                 } else {
                     surface = NSHostingView(rootView: Panel(monitor: preview, previewDate: clock)
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
                         .environment(\.colorScheme, dark ? .light : .dark))
                     let size = surface.fittingSize
                     precondition(size.width == 406 && size.height > 300 && size.height < 550, "\(page) \(size)")
@@ -419,6 +503,6 @@ struct ShellChecks {
                 try bitmap.representation(using: .png, properties: [:])!.write(to: target.appending(path: name))
             }
         }
-        print("PASS  preferences, update states, modes, icon hover previews, provider ordering, multi-provider balances, private snapshot and 20 panel / settings renders")
+        print("PASS  preferences, update states, modes, icon hover previews, provider ordering, multi-provider balances, private snapshot, forecast menu, quiet hours and 56 English and Chinese panel / settings renders")
     }
 }

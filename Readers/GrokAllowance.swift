@@ -9,7 +9,17 @@ enum GrokAllowance {
         case team = "额度由团队管理"
         case unavailable = "未获取到套餐额度"
         case noFolder = "请先在受信任目录启动 Grok"
-        var errorDescription: String? { rawValue }
+        var errorDescription: String? { message(in: .english) }
+
+        func message(in language: OrbitLanguage) -> String {
+            if language == .chinese { return rawValue }
+            return switch self {
+            case .subscription: "Requires SuperGrok"
+            case .team: "Your team manages this quota"
+            case .unavailable: "Plan quota unavailable"
+            case .noFolder: "Start Grok in a trusted folder first"
+            }
+        }
     }
 
     private struct Plan: Decodable {
@@ -49,7 +59,7 @@ enum GrokAllowance {
         } catch Issue.team { throw Issue.team }
         catch { try Task.checkCancellation() }
 
-        let initialize = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"orbit","version":"0.8.8"}}}"# + "\n"
+        let initialize = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"orbit","version":"0.8.9"}}}"# + "\n"
         let billing = #"{"jsonrpc":"2.0","id":2,"method":"_x.ai/billing","params":{}}"# + "\n"
         if let reply = try? await AllowanceProbe.run("grok", ["agent", "stdio"], rpc: initialize,
                                                      timeout: .seconds(16), afterInitialize: billing),

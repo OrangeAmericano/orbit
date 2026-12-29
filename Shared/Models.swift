@@ -44,6 +44,7 @@ struct DeskReport: Codable, Sendable, Equatable {
     var leaders: [String: Int] = [:]
     var activeDayCount: Int? = nil
     var grokSnapshotModels: [String]? = nil
+    var language: OrbitLanguage = .english
 
     static let kind = "io.github.chenshanghu749beep.AgentPulseNext.glance"
     static var file: URL {
@@ -78,6 +79,7 @@ extension DeskReport {
         activityDays = try fields.decodeIfPresent([Int?].self, forKey: .activityDays) ?? []
         activeDayCount = try fields.decodeIfPresent(Int.self, forKey: .activeDayCount)
         grokSnapshotModels = try fields.decodeIfPresent([String].self, forKey: .grokSnapshotModels)
+        language = try fields.decodeIfPresent(OrbitLanguage.self, forKey: .language) ?? .english
         leaders = try fields.decodeIfPresent([String: Int].self, forKey: .leaders) ?? [:]
     }
 }

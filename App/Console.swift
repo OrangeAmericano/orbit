@@ -8,7 +8,9 @@ final class Console: ObservableObject {
         didSet {
             guard options != oldValue else { return }
             if let preferences { options.save(to: preferences) }
-            if options.hiddenQuotaKeys != oldValue.hiddenQuotaKeys { publishWidget(quotaChanged: true) }
+            if options.hiddenQuotaKeys != oldValue.hiddenQuotaKeys || options.language != oldValue.language {
+                publishWidget(quotaChanged: true)
+            }
             if options.automaticUpdates != oldValue.automaticUpdates { scheduleUpdates() }
             onChange?(true)
         }
@@ -20,8 +22,15 @@ final class Console: ObservableObject {
     private var versionTask: Task<Void, Never>?
     @Published var settingsPage = SettingsPage.menu
     @Published var listingAgents = false
+    @Published var insightSource = ""
+    @Published var reminderOptions: ReminderPreferences {
+        didSet { if reminderOptions != oldValue { reminderOptions.save(to: preferences) } }
+    }
+    let notifications: QuotaNotifications
+    let timeline: ActivityTimeline
+    var quotaHistory: QuotaHistory
     @Published private(set) var writeFailed = false
-    private(set) var diagnostics: [String: String] = [:]
+    private var diagnostics: [String: AllowanceProbe.Failure] = [:]
     var onChange: ((Bool) -> Void)?
     private let preferences: UserDefaults?
     private let meter: SessionMeter
@@ -52,6 +61,11 @@ final class Console: ObservableObject {
          balanceService: BalanceService = BalanceService()) {
         self.preferences = preferences
         self.balanceService = balanceService
+        let live = preferences === UserDefaults.standard
+        notifications = QuotaNotifications(enabled: live)
+        timeline = ActivityTimeline(file: live ? ActivityTimeline.defaultFile : nil)
+        quotaHistory = QuotaHistory(preferences: preferences)
+        reminderOptions = ReminderPreferences.load(preferences)
         var settings = preferences.map(Options.load) ?? Options()
         if settings.migrateBalance(), let preferences { settings.save(to: preferences) }
         options = settings
@@ -63,11 +77,22 @@ final class Console: ObservableObject {
     }
 
     var rows: [Budget] { data.rows(hiding: options.hiddenQuotaKeys) }
+
+    func diagnostic(for source: String, in language: OrbitLanguage) -> String? {
+        diagnostics[source]?.message(in: language)
+    }
+
+    func grokMessage(in language: OrbitLanguage) -> String? {
+        guard let notice = data.grokNotice else { return nil }
+        return CursorUsage.Issue(rawValue: notice)?.message(in: language)
+            ?? GrokAllowance.Issue(rawValue: notice)?.message(in: language)
+    }
+
     var captions: [String] {
         let now = Date()
         let values = rows.filter { !$0.limits.isEmpty }
-        if !options.showQuota || values.isEmpty { return [data.work.text] }
-        return values.map { options.menuCaption(work: data.work, budget: $0, now: now) }
+        if !options.showQuota || values.isEmpty { return [data.work.text(in: options.language)] }
+        return values.map { options.menuCaption(work: data.work, budget: $0, now: now, estimate: menuEstimate(for: $0, now: now)) }
     }
 
     func start() {
@@ -133,7 +158,7 @@ final class Console: ObservableObject {
             } catch {
                 guard let self else { return }
                 let cancelled = Task.isCancelled || error is CancellationError
-                versionCheck.endInstall(error: cancelled ? nil : error.localizedDescription)
+                versionCheck.endInstall(error: cancelled ? nil : error)
                 versionTask = nil
             }
         }
@@ -153,6 +178,7 @@ final class Console: ObservableObject {
     }
 
     func stop() {
+        timeline.disconnect()
         versionTimer?.cancel()
         versionTimer = nil
         if versionCheck.stage != .restarting { versionTask?.cancel() }
@@ -177,6 +203,7 @@ final class Console: ObservableObject {
         guard !Task.isCancelled, data.work.antigravity != signal else { return }
         if data.work.agyBusy && signal.active + signal.pending == 0 { forceModelReload = true }
         data.work.antigravity = signal
+        if data.work.sampled { timeline.record(data.work.signals, at: Date()) }
         onChange?(false)
         publishWidget()
     }
@@ -235,6 +262,8 @@ final class Console: ObservableObject {
         let work = Workload(running: reading.active, blocked: reading.pending, clients: reading.clients,
                             latest: reading.latest, sampled: true, antigravity: data.work.antigravity,
                             others: agents.mapValues(\.signal))
+        // A steady state still needs a heartbeat to distinguish it from gaps.
+        timeline.record(work.signals, at: Date())
         let extra = agents.values.compactMap(\.budget).compactMap { $0.valid(at: date) }.sorted { $0.source < $1.source }
         let day = Calendar.current.startOfDay(for: date)
         guard data.work != work || data.sampleDay != day || data.activeDayCount != all.activeDayCount
@@ -297,6 +326,7 @@ final class Console: ObservableObject {
         let hadBudget = data.groups.contains { $0.source == "Grok Build" && !$0.limits.isEmpty }
         if !hadBudget { data.grokQuerying = true }
         var budget: Budget?
+        var origin = "cursor"
         var notice: String?
         var cooldown: TimeInterval = 300
         var cursorIssue: CursorUsage.Issue?
@@ -317,6 +347,7 @@ final class Console: ObservableObject {
         guard !Task.isCancelled else { return }
         if budget == nil, (try? AllowanceProbe.command("grok")) != nil {
             do {
+                origin = "grok"
                 budget = try await GrokAllowance.read()
                 cooldown = 180
             } catch {
@@ -339,6 +370,7 @@ final class Console: ObservableObject {
         value.groups.removeAll { $0.source == "Grok Build" }
         if let budget { value.groups.append(budget) }
         value.grokNotice = budget == nil ? notice : nil
+        recordQuota(budget, source: "Grok Build", origin: origin)
         data = value
         let reset = budget?.limits.compactMap(\.renews).min() ?? .distantFuture
         grokAfter = min(Date().addingTimeInterval(cooldown), reset)
@@ -349,7 +381,7 @@ final class Console: ObservableObject {
     private struct Answer: Sendable {
         let name: String
         let groups: [Budget]
-        let problem: String?
+        let problem: AllowanceProbe.Failure?
     }
 
     private func reloadAllowances() async {
@@ -360,7 +392,7 @@ final class Console: ObservableObject {
                         let values = try await (name == "Codex" ? AllowanceProbe.codex() : AllowanceProbe.antigravity())
                         return Answer(name: name, groups: values, problem: nil)
                     } catch {
-                        return Answer(name: name, groups: [], problem: error.localizedDescription)
+                        return Answer(name: name, groups: [], problem: error as? AllowanceProbe.Failure ?? .failed)
                     }
                 }
             }
@@ -371,6 +403,8 @@ final class Console: ObservableObject {
                 updated.groups += result.groups
                 diagnostics[result.name] = result.problem
                 updated.issues = Set(diagnostics.keys)
+                let current = result.groups.isEmpty ? nil : updated.primaryBudget(result.name)
+                recordQuota(current, source: result.name, origin: result.name == "Codex" ? "codex" : "agy")
                 data = updated
                 onChange?(false)
             }
@@ -403,7 +437,7 @@ final class Console: ObservableObject {
                    series: data.samples(at: now), budgets: budgets,
                    activityDays: sameDay ? data.activityDays : [],
                    leaders: sameDay ? data.leaders : [:], activeDayCount: sameDay ? data.activeDayCount : nil,
-                   grokSnapshotModels: sameDay ? data.grokSnapshotModels : nil)
+                   grokSnapshotModels: sameDay ? data.grokSnapshotModels : nil, language: options.language)
     }
 
     private func publishWidget(quotaChanged: Bool = false) {
@@ -411,7 +445,7 @@ final class Console: ObservableObject {
         let now = Date()
         let model = report(now: now)
         if !forceModelReload, let last = sent, Calendar.current.isDate(last.stamp, inSameDayAs: now),
-           last.headline == model.headline,
+           last.headline == model.headline, last.language == model.language,
            last.activityDays == model.activityDays, last.leaders == model.leaders, last.activeDayCount == model.activeDayCount,
            last.series == model.series, last.budgets == model.budgets,
            last.grokSnapshotModels == model.grokSnapshotModels,
